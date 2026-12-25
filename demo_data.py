@@ -66,10 +66,11 @@ TICKETS = [
 
 # What employees did with some of these tickets, by the customer's name.
 CORRECTED = {"سعد": "الرواتب"}  # the model really gets this one wrong
-RETURNED = {"غادة"}  # changed by mistake to a department the employee does not know, and sent back
+# Changed by mistake to a department the employee does not know, and sent back after this many minutes.
+RETURNED = {"غادة": 12, "ليلى": 130}
 PASSED_ON = {"مشعل": "عندي تذاكر دخول عاجلة"}
 # Change this when the made-up tickets change, so an open site gets the new ones.
-VERSION = 2
+VERSION = 3
 
 
 def prepare(db, model):
@@ -159,8 +160,9 @@ def _move(run, ticket_id, customer, opened):
     if customer in RETURNED:
         known = run("SELECT departments FROM users WHERE id = %s", (first,)).fetchone()["departments"]
         wrong = next(name for name in REPLIES if name not in known.split("|"))
-        correct(run, ticket_id, wrong, first, opened + timedelta(minutes=5))
-        send_back(run, ticket_id, holder(), opened + timedelta(minutes=12))
+        sent_back = opened + timedelta(minutes=RETURNED[customer])
+        correct(run, ticket_id, wrong, first, sent_back - timedelta(minutes=7))
+        send_back(run, ticket_id, holder(), sent_back)
     if customer in PASSED_ON:
         colleague = choose_employee(
             run, run("SELECT category FROM tickets WHERE id = %s", (ticket_id,)).fetchone()["category"], first

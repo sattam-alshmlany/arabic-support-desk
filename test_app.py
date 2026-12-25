@@ -124,9 +124,53 @@ def test_colleague_sends_back_a_wrong_correction_once(db, people):
     assert tickets.return_ticket(db, ticket["id"], people["c"])
     after = again(db, ticket)
     assert (after["employee"], after["category"]) == (ticket["employee"], LOGIN)
-    assert after["due"] == ticket["due"]
+    assert after["due"] <= ticket["due"]
     assert tickets.ticket_moves(db, ticket["id"]) == (None, True)  # nothing to confirm, and refused once
     assert not tickets.return_ticket(db, ticket["id"], people["c"])
+
+
+def test_returned_ticket_goes_first_with_a_higher_priority(db, people):
+    now = database.now()
+    late = add(db, priority="عالية", at=now - timedelta(hours=2))
+    ticket = add(db, at=now - timedelta(hours=2))
+    tickets.set_category(db, ticket["id"], SALARIES, ticket["assignee"])
+    tickets.return_ticket(db, ticket["id"], people["c"])
+    after = again(db, ticket)
+    assert after["priority"] == "عالية"
+    assert not after["late"] and after["due"] < ticket["due"]  # an hour from now, not an hour ago
+    assert tickets.by_urgency(tickets.list_tickets(db))[0]["id"] == ticket["id"] != late["id"]
+    tickets.staff_reply(db, ticket["id"], "تم", after["employee"])
+    assert again(db, ticket)["on_time"] and not again(db, ticket)["came_back"]
+
+
+def test_the_mistake_belongs_to_who_changed_the_department(db, people):
+    ticket = add(db)
+    tickets.set_category(db, ticket["id"], SALARIES, ticket["assignee"])
+    team.set_available(db, ticket["assignee"], False)  # so it goes back to someone else
+    tickets.return_ticket(db, ticket["id"], people["c"])
+    move = tickets.list_moves(db)[0]
+    assert move["to_employee"] != ticket["assignee"] == move["refused"]["actor"]
+
+
+def test_charts_follow_the_tickets(db, people):
+    import supervisor
+
+    def bars():
+        chart = supervisor.chart_bars(tickets.list_tickets(db), "24 ساعة")
+        return sum(opened for _, opened, _ in chart), sum(solved for _, _, solved in chart)
+
+    assert bars() == (0, 0)
+    first, second = add(db), add(db)
+    assert bars() == (2, 0)
+    tickets.staff_reply(db, first["id"], "تم", "أحمد", close=True)
+    assert bars() == (2, 1)
+    tickets.customer_reply(db, first["id"], "ما زالت المشكلة")
+    assert bars() == (2, 0)
+    assert supervisor.requests(tickets.list_tickets(db), "24 ساعة") == {LOGIN: 2}
+    tickets.set_category(db, second["id"], SALARIES, second["assignee"])
+    assert supervisor.requests(tickets.list_tickets(db), "24 ساعة") == {LOGIN: 1, SALARIES: 1}
+    add(db, at=database.now() - timedelta(days=3))
+    assert bars() == (2, 0) and sum(o for _, o, _ in supervisor.chart_bars(tickets.list_tickets(db), "7 أيام")) == 3
 
 
 def test_no_sending_back_after_answering_or_after_the_supervisor(db, people):
@@ -162,11 +206,12 @@ def test_alerts(db, people):
             tickets.list_tickets(db), tickets.list_moves(db), team.list_team(db))]
 
     tickets.set_transfer_wait(db, 0)
-    assert not any("رجعت" in text for text in alerts())
-    ticket = add(db)
-    tickets.set_category(db, ticket["id"], SALARIES, ticket["assignee"])
-    tickets.return_ticket(db, ticket["id"], people["c"])
-    assert any("رجعت" in text and ticket["employee"] in text for text in alerts())
+    for expected in (False, True):  # the first time is not an alert
+        ticket = add(db)
+        tickets.transfer(db, ticket["id"], people["a"], "له", people["boss"], is_supervisor=True)
+        tickets.set_category(db, ticket["id"], SALARIES, people["a"])
+        tickets.return_ticket(db, ticket["id"], people["c"])
+        assert any("رجعت" in text and "أحمد" in text for text in alerts()) == expected
     for _ in range(3):
         busy = add(db, SALARIES)
         tickets.transfer(db, busy["id"], people["a"], "ضغط", people["c"])
@@ -441,7 +486,9 @@ def test_wrong_correction_goes_back_and_the_supervisor_sees_it(visit, db):
     assert again(db, ticket)["employee"] == ticket["employee"]
     page = visit("staff.inbox_page", username)
     assert next(box for box in page.selectbox if box.label == "القسم" and box.value == LOGIN).disabled
-    assert "تغيير القسم كان غلط" in html(visit("supervisor.dashboard_page", "boss"))
+    log = html(visit("supervisor.dashboard_page", "boss"))
+    assert f"التغيير: {ticket['employee']}، من {LOGIN} إلى {SALARIES}" in log
+    assert f"الإرجاع: جواهر، إلى {LOGIN}" in log and f"المسؤول: {ticket['employee']}" in log
 
 
 def test_change_password_page(visit, db):

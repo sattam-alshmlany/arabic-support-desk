@@ -30,7 +30,7 @@ In 5-fold cross-validation, the model is right on 83% of 200 example sentences (
 
 ## Keeping it fair
 
-An employee could change the department only to get rid of a ticket. So the colleague who receives it can say the department was right. The ticket goes back, the employee cannot change it again, and the supervisor gets an alert. The alerts are fixed rules, not AI.
+An employee could change the department only to get rid of a ticket. So the colleague who receives it can say the department was right. The ticket goes back to the top of the list with a higher priority, because the customer lost time. The employee cannot change it again, the log names who made the mistake, and the supervisor gets an alert if it happens twice in a week. The alerts are fixed rules, not AI.
 
 ## Limits
 

@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 from database import now, time_text
-from triage import UNSURE
+from triage import PRIORITIES, UNSURE
 
 NEW, WORKING, SOLVED = "جديدة", "قيد المعالجة", "محلولة"
 STATUSES = [NEW, WORKING, SOLVED]
@@ -174,8 +174,9 @@ def _record(run, ticket, kind, actor, employee, category, reason, note, at=None)
     time = time_text(at)
     run(
         "INSERT INTO moves (ticket_id, kind, actor, from_employee, to_employee, old_category,"
-        " new_category, reason, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-        (ticket["id"], kind, actor, ticket["assignee"], employee, ticket["category"], category, reason, time),
+        " new_category, reason, old_priority, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        (ticket["id"], kind, actor, ticket["assignee"], employee, ticket["category"], category, reason,
+         ticket["priority"], time),
     )
     run(
         "INSERT INTO replies (ticket_id, text, author, internal, created_at) VALUES (%s,%s,%s,1,%s)",
@@ -228,7 +229,10 @@ def _wrong_correction(run, ticket):
 
 
 def send_back(run, ticket_id, actor, at=None):
-    """The department was right: put it back, and return the ticket to who changed it."""
+    """The department was right: put it back, and return the ticket to who changed it.
+
+    The customer lost time, so the priority goes up one step and the ticket goes to the top.
+    """
     ticket = _get(run, "tickets", ticket_id)
     move = _wrong_correction(run, ticket)
     if move is None:
@@ -236,9 +240,12 @@ def send_back(run, ticket_id, actor, at=None):
     category, employee = move["old_category"], move["from_employee"]
     if not _get(run, "users", employee)["available"]:
         employee = choose_employee(run, category, instead_of=ticket["assignee"])
-    run("UPDATE tickets SET category = %s WHERE id = %s", (category, ticket_id))
+    priority = PRIORITIES[max(PRIORITIES.index(ticket["priority"]) - 1, 0)]
+    run("UPDATE tickets SET category = %s, priority = %s WHERE id = %s", (category, priority, ticket_id))
     assign(run, ticket_id, employee, at)
     note = f"قسم {category} كان صحيح، ورجعت التذكرة إلى {_get(run, 'users', employee)['name']}"
+    if priority != ticket["priority"]:
+        note += f"، وارتفعت أولويتها إلى {priority} تعويضاً للعميل"
     _record(run, ticket, RETURN, actor, employee, category, None, note, at)
     return True
 
@@ -280,9 +287,9 @@ def transfer(db, ticket_id, employee, reason, actor, is_supervisor=False):
 
 
 def list_moves(db):
-    """Newest first, with the names of the people."""
+    """Newest first, with the names of the people. A return also has the correction it refused."""
     with db.transaction() as run:
-        return run(
+        rows = run(
             "SELECT moves.*, giver.name AS from_name, taker.name AS to_name, person.name AS actor_name,"
             " tickets.customer FROM moves JOIN tickets ON tickets.id = moves.ticket_id"
             " JOIN users person ON person.id = moves.actor"
@@ -290,6 +297,14 @@ def list_moves(db):
             " LEFT JOIN users taker ON taker.id = moves.to_employee"
             " ORDER BY moves.created_at DESC, moves.id DESC"
         ).fetchall()
+    moves = [dict(row) for row in rows]
+    for place, move in enumerate(moves):
+        if move["kind"] == RETURN:
+            move["refused"] = next(
+                each for each in moves[place + 1 :]
+                if each["ticket_id"] == move["ticket_id"] and each["kind"] == CORRECTION
+            )
+    return moves
 
 
 # ---------- Reading ----------
@@ -313,10 +328,12 @@ def list_tickets(db):
         replies = run(
             "SELECT ticket_id, from_customer, created_at FROM replies WHERE internal = 0 ORDER BY id"
         ).fetchall()
+        returns = run("SELECT * FROM moves WHERE kind = %s ORDER BY id", (RETURN,)).fetchall()
+    sent_back = {move["ticket_id"]: move for move in returns}
     by_ticket = {}
     for reply in replies:
         by_ticket.setdefault(reply["ticket_id"], []).append(reply)
-    return [_describe(dict(row), by_ticket.get(row["id"], []), targets) for row in rows]
+    return [_describe(dict(row), by_ticket.get(row["id"], []), sent_back.get(row["id"]), targets) for row in rows]
 
 
 def find_ticket(db, code):
@@ -324,7 +341,7 @@ def find_ticket(db, code):
     return next((ticket for ticket in list_tickets(db) if ticket["code"] == code), None)
 
 
-def _describe(ticket, replies, targets):
+def _describe(ticket, replies, sent_back, targets):
     """Add when it was first answered, and when the next answer is due.
 
     due is None unless the customer is waiting: either nobody has answered, or the customer
@@ -338,13 +355,32 @@ def _describe(ticket, replies, targets):
             waiting_since = None
         elif waiting_since is None:
             waiting_since = reply["created_at"]
-    allowed = timedelta(hours=targets[ticket["priority"]])
     if ticket["status"] == SOLVED:
         waiting_since = None
-    ticket["due"] = datetime.fromisoformat(waiting_since) + allowed if waiting_since else None
+
+    def answer_by(since):
+        since = datetime.fromisoformat(since)
+        due = since + timedelta(hours=targets[ticket["priority"]])
+        if sent_back and datetime.fromisoformat(sent_back["created_at"]) >= since:
+            # The higher priority counts from the return. Otherwise the ticket could come back late.
+            back = datetime.fromisoformat(sent_back["created_at"])
+            due = min(
+                since + timedelta(hours=targets[sent_back["old_priority"] or ticket["priority"]]),
+                back + timedelta(hours=targets[ticket["priority"]]),
+            )
+        return due
+
+    ticket["due"] = answer_by(waiting_since) if waiting_since else None
     ticket["late"] = bool(ticket["due"] and ticket["due"] < now())
-    first_answer = hours_between(ticket, "replied_at")
-    ticket["on_time"] = None if first_answer is None else first_answer <= targets[ticket["priority"]]
+    ticket["came_back"] = bool(ticket["due"] and sent_back and sent_back["created_at"] >= waiting_since)
+    ticket["hours_allowed"] = (
+        (ticket["due"] - datetime.fromisoformat(waiting_since)).total_seconds() / 3600 if waiting_since else None
+    )
+    ticket["on_time"] = (
+        datetime.fromisoformat(ticket["replied_at"]) <= answer_by(ticket["created_at"])
+        if ticket["replied_at"]
+        else None
+    )
     return ticket
 
 
@@ -357,8 +393,11 @@ def hours_between(ticket, end):
 
 
 def by_urgency(tickets):
-    """The next answer due comes first. Tickets that wait for the customer come last."""
-    return sorted(tickets, key=lambda ticket: ticket["due"] or datetime.max)
+    """Tickets that were sent back come first, then the next answer due.
+
+    Tickets that wait for the customer come last.
+    """
+    return sorted(tickets, key=lambda ticket: (not ticket["came_back"], ticket["due"] or datetime.max))
 
 
 def average(values):

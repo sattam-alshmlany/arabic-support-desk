@@ -62,6 +62,7 @@ TABLES = [
 NEW_COLUMNS = {
     "tickets": {"assignee": "INTEGER REFERENCES users(id)", "demo": "INTEGER", "assigned_at": "TEXT"},
     "replies": {"author": "TEXT", "from_customer": "INTEGER NOT NULL DEFAULT 0", "internal": "INTEGER NOT NULL DEFAULT 0"},
+    "moves": {"old_priority": "TEXT"},
 }
 # Supabase can also put tables on a public web address. This closes it: only the app can read them.
 CLOSE_PUBLIC_ACCESS = [

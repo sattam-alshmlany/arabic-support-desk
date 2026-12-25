@@ -58,7 +58,7 @@ def deadline(ticket):
     return "باقي للرد " + duration(minutes / 60), "soon" if minutes < 60 else ""
 
 
-def printed_ticket(ticket, hours=None, printing=False):
+def printed_ticket(ticket, printing=False):
     if ticket is None:
         body = (
             '<div class="ticket blank"><div class="number"><span>رقمك</span><b>؟</b></div>'
@@ -67,7 +67,7 @@ def printed_ticket(ticket, hours=None, printing=False):
         )
     else:
         where = "موظف يحدد القسم" if ticket["category"] == UNSURE else ticket["category"]
-        promise = f"<dt>نرد خلال</dt><dd>{duration(hours)}</dd>" if ticket["due"] else ""
+        promise = f"<dt>نرد خلال</dt><dd>{duration(ticket['hours_allowed'])}</dd>" if ticket["due"] else ""
         body = (
             f'<div class="ticket {paper(ticket)}">'
             f'<div class="number"><span>رقمك</span><b>{ticket["id"]}</b></div>'
@@ -112,6 +112,8 @@ def ticket_row(ticket, is_open=False, show_employee=False):
     classes = ["row", paper(ticket)]
     classes += ["open"] * is_open + ["solved"] * (ticket["status"] == SOLVED)
     high = '<span class="high">أولوية عالية</span>' if ticket["priority"] == "عالية" else ""
+    if ticket["came_back"]:
+        high = f'<span class="back">راجعة، ابدأ بها</span>{high}'
     employee = f"<span>{escape(ticket['employee'] or 'بدون موظف')}</span>" if show_employee else ""
     return (
         f'<div class="{" ".join(classes)}"><b>{ticket["id"]}</b><div>'
@@ -193,6 +195,8 @@ def alert(text, serious=False):
 
 
 def move_row(move):
+    if move["kind"] == "return":
+        return return_row(move)
     if move["from_employee"] == move["to_employee"]:
         path = f"عند {escape(move['to_name'] or 'بدون موظف')}"
     else:
@@ -204,6 +208,20 @@ def move_row(move):
     return (
         f'<div class="move {move["kind"]}"><b>{move["ticket_id"]}</b><strong>{MOVES[move["kind"]]}</strong>'
         f"<span>{path}</span><span>{why}</span><small>{escape(move['actor_name'])}، {time_ago(move['created_at'])}</small></div>"
+    )
+
+
+def return_row(move):
+    """The whole story in one row: who changed the department, who sent it back, and whose mistake it was."""
+    refused = move["refused"]
+    changed, right, wrong = escape(refused["actor_name"]), refused["old_category"], refused["new_category"]
+    sender = escape(move["actor_name"])
+    return (
+        f'<div class="move return"><b>{move["ticket_id"]}</b><strong>{MOVES["return"]}</strong>'
+        f'<span class="story">التغيير: {changed}، من {right} إلى {wrong}<br>'
+        f"الإرجاع: {sender}، إلى {right}</span>"
+        f'<span class="blame">المسؤول: {changed}</span>'
+        f"<small>{sender}، {time_ago(move['created_at'])}</small></div>"
     )
 
 

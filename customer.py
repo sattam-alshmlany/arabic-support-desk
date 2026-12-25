@@ -64,8 +64,7 @@ def my_ticket(code):
             answer_box(code)
     with print_out:
         ticket = tickets.find_ticket(get_db(), code)
-        hours = tickets.get_targets(get_db())[ticket["priority"]]
-        st.html(views.printed_ticket(ticket, hours, printing=st.session_state.pop("just_sent", False)))
+        st.html(views.printed_ticket(ticket, printing=st.session_state.pop("just_sent", False)))
         st.html('<p class="note">احتفظ برمز المتابعة، ترجع فيه لتذكرتك من أي جهاز:</p>')
         st.code(ticket["code"], language=None)
         if st.button("افتح تذكرة جديدة", icon=":material/add:"):

@@ -122,6 +122,8 @@
 .move { display: grid; grid-template-columns: 52px 1.3fr 1.4fr 2fr 1.3fr; gap: 14px; align-items: center; padding: 9px 12px; border-bottom: 1px solid #e3e8f3; }
 .move > b { font: 700 1.05rem/1 var(--display); }
 .move span, .move small { color: var(--muted); font-size: .94rem; overflow-wrap: anywhere; }
+.move .blame { justify-self: start; background: #fde8ec; color: var(--alert); font-weight: 700; padding: 3px 12px; border-radius: 4px; }
+.row .back { color: #8a4b00; font-weight: 700; }
 .move.return strong { color: var(--alert); }
 [class*="st-key-move_"]:hover .move { background: #f3f5fc; }
 

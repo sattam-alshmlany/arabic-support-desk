@@ -28,7 +28,7 @@ TRANSFER_WAITS = {
 }
 # When the alerts speak up.
 ALERT_DAYS = 7
-SERIOUS_RETURNS = 3
+REPEATED_RETURNS, SERIOUS_RETURNS = 2, 3
 MANY_TRANSFERS = 3
 WRONG_SHARE, ENOUGH_TICKETS = 0.2, 5
 
@@ -102,7 +102,7 @@ def numbers(period, category):
 
     moves = tickets.list_moves(get_db())
     with st.container(key="alerts"):
-        st.subheader("تنبيهات تلقائية", anchor=False)
+        st.subheader(f"تنبيهات تلقائية، آخر {ALERT_DAYS} أيام", anchor=False)
         for text, serious in find_alerts(everything, moves, team.list_team(get_db())) or [
             ("ما فيه شيء يحتاج تدخلك.", None)
         ]:
@@ -125,8 +125,7 @@ def numbers(period, category):
     chart, departments = st.columns([6, 5], gap="medium")
     chart.html(views.period_chart(f"انفتحت وانحلّت، {period}", chart_bars(chosen, period)))
     start = time_text(now() - length)
-    opened = Counter(ticket["category"] for ticket in chosen if ticket["created_at"] > start)
-    departments.html(views.departments_chart(dict(opened.most_common())))
+    departments.html(views.departments_chart(requests(chosen, period)))
 
     with st.container(key="moves"):
         st.subheader(f"سجل التغييرات والتحويلات، {period}", anchor=False)
@@ -148,7 +147,7 @@ def count_moves(moves, employee, start):
     recent = [move for move in moves if move["created_at"] > start]
     return {
         tickets.CORRECTION: sum(m["kind"] == tickets.CORRECTION and m["actor"] == employee for m in recent),
-        tickets.RETURN: sum(m["kind"] == tickets.RETURN and m["to_employee"] == employee for m in recent),
+        tickets.RETURN: sum(m["kind"] == tickets.RETURN and m["refused"]["actor"] == employee for m in recent),
         tickets.WORKLOAD: sum(m["kind"] == tickets.WORKLOAD and m["actor"] == employee for m in recent),
     }
 
@@ -161,16 +160,16 @@ def find_alerts(everything, moves, people):
     for person in employees:
         counts = count_moves(moves, person["id"], start)
         returned, passed_on = counts[tickets.RETURN], counts[tickets.WORKLOAD]
-        if returned:
+        if returned >= REPEATED_RETURNS:  # Once can be an honest mistake. It is still in the log.
             number = views.counted(returned, "تذكرة وحدة", "تذكرتين", "تذاكر", "تذكرة")
             alerts.append(
-                (f"{person['name']}: {number} رجعت خلال {ALERT_DAYS} أيام، لأن تغيير القسم كان غلط.",
+                (f"{person['name']}: {number} رجعت، لأن تغيير القسم كان غلط.",
                  returned >= SERIOUS_RETURNS)
             )
         if passed_on >= MANY_TRANSFERS:
             number = views.counted(passed_on, "تذكرة وحدة", "تذكرتين", "تذاكر", "تذكرة")
             alerts.append(
-                (f"{person['name']}: {number} تحولت للزملاء خلال {ALERT_DAYS} أيام بسبب الضغط. راجع توزيع الأقسام.", True)
+                (f"{person['name']}: {number} تحولت للزملاء بسبب الضغط. راجع توزيع الأقسام.", True)
             )
     for name in REPLIES:
         if not any(person["available"] and name in person["departments"] for person in employees):
@@ -232,6 +231,12 @@ def team_load(chosen, period, category, moves):
         )
         if covered_button(html, f"اعرض تذاكر {person['name']}", f"person_{person['id']}"):
             go_to_inbox(OPEN, category=category, employee=person["name"])
+
+
+def requests(chosen, period):
+    """How many tickets each department got, the most first."""
+    start = time_text(now() - PERIODS[period])
+    return dict(Counter(ticket["category"] for ticket in chosen if ticket["created_at"] > start).most_common())
 
 
 def chart_bars(chosen, period):
