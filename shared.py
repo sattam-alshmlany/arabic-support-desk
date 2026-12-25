@@ -16,7 +16,20 @@ DATABASE_URL = os.environ.get("DATABASE_URL") or os.path.join(tempfile.gettempdi
 DEMO = os.environ.get("DEMO") != "no"
 # The password of the first supervisor account, whose username is "admin".
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
-COOKIE = "wasl_session"
+
+# Streamlit's free host hides cookies from the app, so the browser keeps the session in its own
+# storage and hands it over when the page opens.
+browser_memory = st.components.v2.component(
+    "browser_memory",
+    js="""
+    export default function ({ data, setStateValue }) {
+      const name = "wasl_session";
+      if (data.save === null) setStateValue("token", localStorage.getItem(name) || "");
+      else if (data.save) localStorage.setItem(name, data.save);
+      else localStorage.removeItem(name);
+    }
+    """,
+)
 
 
 @st.cache_resource(show_spinner=False)
@@ -48,42 +61,40 @@ def get_db():
 # ---------- The signed-in person ----------
 
 
+def remember_sign_in():
+    """Get the session kept by the browser. Returns False until the browser has answered."""
+    if "token" not in st.session_state:
+        answer = browser_memory(
+            data={"save": None}, default={"token": None}, on_token_change=lambda: None, key="read_memory"
+        )
+        if answer.token is None:
+            return False
+        st.session_state.token = answer.token
+    return True
+
+
 def current_person():
     """Read again on every run, so a change to the account applies at once."""
-    token = st.session_state.get("token") or st.context.cookies.get(COOKIE)
-    if not token or st.session_state.get("signed_out"):
-        return None
-    person = team.find_session(get_db(), token)
-    if person:
-        st.session_state.token = token
-    return person
+    token = st.session_state.get("token")
+    return team.find_session(get_db(), token) if token else None
 
 
 def sign_in(person):
     st.session_state.token = team.start_session(get_db(), person["id"])
-    st.session_state.signed_out = False
-    st.session_state.save_cookie = True
+    st.session_state.save_token = True
 
 
 def sign_out():
     team.end_session(get_db(), st.session_state.token)
-    for key in list(st.session_state):
-        del st.session_state[key]
-    st.session_state.signed_out = True
-    st.session_state.save_cookie = True
+    st.session_state.clear()
+    st.session_state.token = ""
+    st.session_state.save_token = True
 
 
-def save_cookie():
-    """Tell the browser to remember or forget the session. The token has only safe characters."""
-    if not st.session_state.pop("save_cookie", False):
-        return
-    token = st.session_state.get("token", "")
-    age = int(team.SIGN_IN_LASTS.total_seconds()) if token else 0
-    st.html(
-        f"<script>document.cookie = '{COOKIE}={token}; path=/; max-age={age}; SameSite=Lax'"
-        " + (location.protocol === 'https:' ? '; Secure' : '')</script>",
-        unsafe_allow_javascript=True,
-    )
+def save_sign_in():
+    """Tell the browser to keep the new session, or to forget it after signing out."""
+    if st.session_state.get("save_token"):
+        browser_memory(data={"save": st.session_state.token}, key=f"save_memory_{bool(st.session_state.token)}")
 
 
 def covered_button(html, label, key):

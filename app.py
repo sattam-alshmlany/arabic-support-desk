@@ -9,7 +9,7 @@ import customer
 import staff
 import supervisor
 import team
-from shared import DEMO, current_person, save_cookie, sign_out
+from shared import DEMO, current_person, remember_sign_in, save_sign_in, sign_out
 
 # The staff pages each person may open. The first is where they start.
 ALLOWED = {
@@ -20,6 +20,7 @@ ALLOWED = {
 
 
 def main():
+    browser_answered = remember_sign_in()
     person = current_person()
     pages = {
         "customer": st.Page(customer.page, title="وصل", url_path="home", default=True),
@@ -32,6 +33,8 @@ def main():
     page = st.navigation(list(pages.values()), position="hidden")
     allowed = ALLOWED[person["role"] if person else None]
     current = next(name for name, each in pages.items() if each == page)
+    if current != "customer" and not browser_answered:
+        return
     if current != "customer" and current not in allowed:
         # Not signed in, or a page for another role.
         st.switch_page(pages[allowed[0]])
@@ -40,7 +43,7 @@ def main():
         customer_bar(pages, person)
     else:
         staff_bar(pages, current, person)
-    save_cookie()
+    save_sign_in()
     page.run()
 
 
