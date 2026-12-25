@@ -16,12 +16,13 @@
 .paper-unsure { --paper: #cfd6e4; }
 
 /* Page */
-.stMain { direction: rtl; overflow-x: hidden; }
+.stMain { direction: rtl; overflow-x: hidden; scrollbar-width: thin; }
 .stMain, .stMain input, .stMain textarea, .stMain label { text-align: right; }
 .stMainBlockContainer { max-width: 1360px; padding: 0 2rem 3rem; }
 .stMain .stElementContainer, .stMain .stHtml, .stMain .stHeading, .stMain .stHeading > * { width: 100%; }
-.stAppHeader { direction: rtl; background: transparent; }
-.stAppHeader button, .stAppHeader a, .stAppHeader span, .stAppHeader svg { color: #fff !important; }
+/* Streamlit's own buttons stay in the left corner, away from the logo. */
+.stAppHeader { left: 0; right: auto; width: 230px; background: transparent; }
+.stAppHeader button, .stAppHeader a { filter: brightness(0) invert(1); }
 .stMain h1, .stMain h2, .stMain [data-testid="stHeadingWithActionElements"], .stMain [data-testid="stMarkdownContainer"] { text-align: right !important; direction: rtl; }
 .stMain h1 { font: 700 clamp(2rem, 3.6vw, 3.1rem)/1.35 var(--display); margin: 0; padding: 0; letter-spacing: 0; }
 .stMain h2 { font: 700 1.15rem/1.5 var(--display); margin: 0; padding: 0; letter-spacing: 0; }
