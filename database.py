@@ -47,7 +47,7 @@ TABLES = [
 # Added after the first version. A database that already has tickets gets them without losing any.
 NEW_COLUMNS = {
     "tickets": {"assignee": "INTEGER REFERENCES users(id)", "demo": "INTEGER"},
-    "replies": {"author": "TEXT", "from_customer": "INTEGER NOT NULL DEFAULT 0"},
+    "replies": {"author": "TEXT", "from_customer": "INTEGER NOT NULL DEFAULT 0", "internal": "INTEGER NOT NULL DEFAULT 0"},
 }
 # Supabase can also put tables on a public web address. This closes it: only the app can read them.
 CLOSE_PUBLIC_ACCESS = [

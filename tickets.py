@@ -132,9 +132,14 @@ def set_category(db, ticket_id, category):
             assign(run, ticket_id, choose_employee(run, category))
 
 
-def set_employee(db, ticket_id, employee):
+def transfer(db, ticket_id, employee, note, author):
+    """Give the ticket to a colleague, with a note that only the team sees. The deadline stays."""
     with db.transaction() as run:
         assign(run, ticket_id, employee)
+        run(
+            "INSERT INTO replies (ticket_id, text, author, internal, created_at) VALUES (%s,%s,%s,1,%s)",
+            (ticket_id, note, author, time_text()),
+        )
 
 
 def get_targets(db):
@@ -152,9 +157,11 @@ def set_target(db, priority, hours):
 # ---------- Reading ----------
 
 
-def list_replies(db, ticket_id):
+def list_replies(db, ticket_id, with_notes=False):
+    """The team's own notes are left out unless asked for, so a customer never gets them."""
     with db.transaction() as run:
-        return run("SELECT * FROM replies WHERE ticket_id = %s ORDER BY id", (ticket_id,)).fetchall()
+        replies = run("SELECT * FROM replies WHERE ticket_id = %s ORDER BY id", (ticket_id,)).fetchall()
+    return [reply for reply in replies if with_notes or not reply["internal"]]
 
 
 def list_tickets(db):
@@ -166,7 +173,7 @@ def list_tickets(db):
             " LEFT JOIN users ON users.id = tickets.assignee ORDER BY tickets.created_at DESC, tickets.id DESC"
         ).fetchall()
         replies = run(
-            "SELECT ticket_id, from_customer, created_at FROM replies ORDER BY id"
+            "SELECT ticket_id, from_customer, created_at FROM replies WHERE internal = 0 ORDER BY id"
         ).fetchall()
     by_ticket = {}
     for reply in replies:

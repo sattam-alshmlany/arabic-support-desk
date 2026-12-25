@@ -110,6 +110,11 @@
 .bubble small { display: block; margin-top: 6px; font-size: .84rem; color: var(--muted); }
 .bubble.staff small { color: #dfe4ff; }
 
+.internal { padding: 10px 14px; border-inline-start: 4px solid #e0b100; background: #fff6d6; border-radius: 4px; }
+.internal small { color: #6b5600; }
+.stPopover button { background: #fff; }
+[data-testid="stPopoverBody"] { direction: rtl; text-align: right; }
+
 /* Inbox */
 .st-key-list { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 0; }
 .st-key-list, .st-key-list .stVerticalBlock { gap: 0; }

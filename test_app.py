@@ -93,8 +93,8 @@ def test_unknown_department_goes_to_anyone_available(db, people):
 
 def test_an_employee_who_leaves_passes_on_unsolved_tickets(db, people):
     solved, waiting = add(db), add(db)
-    tickets.set_employee(db, solved["id"], people["a"])
-    tickets.set_employee(db, waiting["id"], people["a"])
+    for ticket in (solved, waiting):
+        tickets.transfer(db, ticket["id"], people["a"], "له", "المشرف")
     tickets.set_status(db, solved["id"], tickets.SOLVED)
     assert team.set_available(db, people["a"], False) == 1
     assert again(db, waiting)["employee"] == "بسام"
@@ -166,6 +166,16 @@ def test_corrections_of_the_model_are_measured(db, people):
     now = database.now()
     result = tickets.summary(tickets.list_tickets(db), now - timedelta(hours=1), now + timedelta(minutes=1))
     assert result["model_right"] == 0.5
+
+
+def test_transfer_keeps_the_deadline_and_hides_the_note_from_the_customer(db, people):
+    ticket = add(db)
+    tickets.transfer(db, ticket["id"], people["c"], "يحتاج خبرة في الرواتب", ticket["employee"])
+    after = again(db, ticket)
+    assert after["employee"] == "جواهر"
+    assert after["due"] == ticket["due"] and after["replied_at"] is None
+    assert tickets.list_replies(db, ticket["id"]) == []
+    assert len(tickets.list_replies(db, ticket["id"], with_notes=True)) == 1
 
 
 # ---------- Accounts ----------
@@ -312,6 +322,21 @@ def test_search_by_code_and_confirmed_change(visit, db):
     next(box for box in page.selectbox if box.label == "الأولوية").select("عالية").run()
     assert "انحفظ" in page.success[0].value
     assert again(db, opened)["priority"] == "عالية"
+
+
+def test_employee_transfers_a_ticket(visit, db):
+    ticket = add(db)
+    username = {"أحمد": "a", "بسام": "b"}[ticket["employee"]]
+    page = visit("staff.inbox_page", username)
+    button(page, "حوّل التذكرة").click().run()
+    assert again(db, ticket)["employee"] == ticket["employee"]  # a reason is needed
+    page.text_area[-1].input("مشغول الآن")
+    button(page, "حوّل التذكرة").click().run()
+    assert not page.exception
+    moved = again(db, ticket)
+    assert moved["employee"] in {"أحمد", "بسام"} - {ticket["employee"]}  # who knows the department
+    assert "مشغول الآن" in html(visit("staff.inbox_page", {"أحمد": "a", "بسام": "b"}[moved["employee"]]))
+    assert "مشغول الآن" not in html(visit("customer.page", ticket=ticket["code"]))
 
 
 def test_dashboard_with_and_without_tickets(visit, db):

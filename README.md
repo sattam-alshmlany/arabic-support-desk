@@ -10,12 +10,12 @@ To see the team's side, open "دخول فريق الدعم" and choose the demo 
 
 **Customer:** one page. Opens a ticket, gets a number and a code, talks to the employee, and closes or reopens the ticket.
 
-**Employee:** sees only their own tickets, the next answer due first, with a suggested reply to edit.
+**Employee:** sees only their own tickets, the next answer due first, with a suggested reply to edit. Can transfer a ticket to a colleague with a note the customer does not see.
 
 **Supervisor:** sees everything.
 - A dashboard for the last hour, day, week or month. Click a number to open the tickets behind it.
 - The load on each employee, how the times compare with the period before, and how often employees had to correct the model.
-- Controls: who is available, which departments they know, how long each priority may wait, and moving a ticket by hand.
+- Controls: who is available, which departments they know, and how long each priority may wait.
 
 ## How a ticket finds its employee
 

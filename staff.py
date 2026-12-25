@@ -123,7 +123,8 @@ def wait_for_first_ticket():
 def messages(ticket_id):
     ticket = next(each for each in tickets.list_tickets(get_db()) if each["id"] == ticket_id)
     st.html(views.ticket_head(ticket))
-    st.html(views.conversation(ticket, tickets.list_replies(get_db(), ticket_id)))
+    replies = tickets.list_replies(get_db(), ticket_id, with_notes=True)
+    st.html(views.conversation(ticket, replies))
 
 
 def matches(ticket, search):
@@ -234,10 +235,40 @@ def ticket_details(ticket, person):
     box("القسم", CATEGORIES, ticket["category"], save_category)
     box("الأولوية", PRIORITIES, ticket["priority"], lambda value: tickets.set_priority(db, number, value))
     box("الحالة", tickets.STATUSES, ticket["status"], lambda value: tickets.set_status(db, number, value))
-    if person["role"] == team.SUPERVISOR:
-        names = {each["id"]: each["name"] for each in team.list_team(db) if each["role"] == team.EMPLOYEE}
-        names[None] = NOBODY
-        box("الموظف", list(names), ticket["assignee"], lambda value: tickets.set_employee(db, number, value), names.get)
+    transfer_box(ticket, person)
     saved_number, message = st.session_state.get("saved", (None, None))
     if saved_number == number:
         st.success(message, icon=":material/check_circle:")
+
+
+def transfer_box(ticket, person):
+    db, number = get_db(), ticket["id"]
+    colleagues = {
+        each["id"]: each
+        for each in team.list_team(db)
+        if each["role"] == team.EMPLOYEE and each["available"] and each["id"] != ticket["assignee"]
+    }
+
+    def describe(colleague):
+        knows = ticket["category"] in colleagues[colleague]["departments"]
+        return colleagues[colleague]["name"] + (f"، يعرف {ticket['category']}" if knows else "")
+
+    # Those who know the department come first.
+    choices = sorted(colleagues, key=lambda each: ticket["category"] not in colleagues[each]["departments"])
+    with st.popover("حوّل التذكرة لزميل", icon=":material/forward:", width="stretch"):
+        if not choices:
+            st.html('<p class="note">ما فيه زميل متاح الآن.</p>')
+            return
+        with st.form(f"transfer-{number}-{ticket['assignee']}", border=False):
+            colleague = st.selectbox("الزميل", choices, format_func=describe)
+            note = st.text_area("سبب التحويل (ما يشوفه العميل)", max_chars=300, height=90)
+            sent = st.form_submit_button("حوّل التذكرة", type="primary", width="stretch")
+        if sent and not note.strip():
+            st.warning("اكتب السبب، عشان زميلك يعرف وش المطلوب.")
+        elif sent:
+            name = colleagues[colleague]["name"]
+            text = f"تحولت إلى {name}: {note.strip()}"
+            tickets.transfer(db, number, colleague, text, person["name"])
+            st.session_state.saved = (number, f"انتقلت التذكرة إلى {name}")
+            st.toast(f"انتقلت التذكرة {number} إلى {name}.")
+            st.rerun()

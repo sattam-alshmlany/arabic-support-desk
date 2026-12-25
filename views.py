@@ -96,6 +96,12 @@ def conversation(ticket, replies):
 
     bubbles = [bubble(True, ticket["message"], ticket["customer"], ticket["created_at"])]
     for reply in replies:
+        if reply["internal"]:
+            bubbles.append(
+                f'<div class="internal"><p class="typed">{escape(reply["text"])}</p>'
+                f"<small>ملاحظة داخلية، {escape(reply['author'])}، {time_ago(reply['created_at'])}</small></div>"
+            )
+            continue
         name = ticket["customer"] if reply["from_customer"] else reply["author"] or "فريق الدعم"
         bubbles.append(bubble(reply["from_customer"], reply["text"], name, reply["created_at"]))
     return f'<div class="talk">{"".join(bubbles)}</div>'
