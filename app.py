@@ -1,13 +1,14 @@
-import html
 import os
 import tempfile
+from collections import Counter
+from datetime import timedelta
+from pathlib import Path
 
-import altair as alt
-import pandas as pd
 import streamlit as st
 
 import database
 import demo_data
+import views
 from classifier import load_data, train
 from replies import REPLIES
 from triage import PRIORITIES, UNSURE, choose_category, choose_priority
@@ -15,21 +16,9 @@ from triage import PRIORITIES, UNSURE, choose_category, choose_priority
 # Set TICKETS_DB to use the app for real. Without it, the app is a demo with made-up tickets.
 TICKETS_DB = os.environ.get("TICKETS_DB")
 DEMO_DB = os.path.join(tempfile.gettempdir(), "support_desk.db")
+ALL = "الكل"
 NEWEST, BY_PRIORITY = "الأحدث أولاً", "الأولوية الأعلى أولاً"
 CATEGORIES = [*REPLIES, UNSURE]
-STYLE = """<style>
-.stMain, .stSidebar, .stTextArea textarea, .stTextInput input {direction: rtl; text-align: right;}
-.stMain [data-testid="stMarkdownContainer"], .stMain [data-testid="stCaptionContainer"], .stMain h1, .stMain h2, .stMain h3 {text-align: right;}
-.stMain .stMarkdown, .stMain .stHeading, .stMain [data-testid="stCaptionContainer"], .stMain .stElementContainer {width: 100%;}
-[data-testid="stMetricValue"], [data-testid="stMetricLabel"] {text-align: right;}
-.stVegaLiteChart {direction: ltr;}
-.typed {margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;}
-.tickets {max-height: 340px; overflow: auto; border: 1px solid #d5dcdb; border-radius: 8px;}
-.tickets table {width: 100%; border-collapse: collapse;}
-.tickets th, .tickets td {padding: 8px 12px; text-align: right; white-space: nowrap;}
-.tickets th {position: sticky; top: 0; background: #f1f5f4; font-weight: 600;}
-.tickets td {border-top: 1px solid #e6ebea;}
-</style>"""
 
 
 @st.cache_resource
@@ -54,217 +43,234 @@ def get_db():
     return st.session_state.db
 
 
-def show_time(text):
-    return text.replace("T", " ")[:16]
-
-
-def show_text(text):
-    """Show what people typed as it is: no links, images or formatting."""
-    st.html(f'<p class="typed">{html.escape(text)}</p>')
+# ---------- Customer ----------
 
 
 def new_ticket_page():
-    st.title("افتح تذكرة دعم", anchor=False)
-    st.write("اكتب مشكلتك، والنظام يحوّلها للقسم المناسب ويعطيك رمز متابعة.")
-    # A new form after each ticket empties the boxes, so it is not sent twice by mistake.
-    with st.form(f"new_ticket_{st.session_state.get('sent_count', 0)}"):
-        customer = st.text_input("الاسم", max_chars=60)
-        message = st.text_area(
-            "المشكلة", placeholder="مثال: ما أقدر أدخل حسابي من أمس", max_chars=1000
-        )
-        sent = st.form_submit_button("إرسال", type="primary")
-    if sent and customer.strip() and message.strip():
-        category, confidence = choose_category(get_model(), message)
-        priority = choose_priority(message, category)
-        ticket = database.add_ticket(
-            get_db(), customer.strip(), message.strip(), category, confidence, priority
-        )
-        st.session_state.last_code = ticket["code"]
-        st.session_state.sent_count = st.session_state.get("sent_count", 0) + 1
-        st.rerun()
-    elif sent:
-        st.warning("اكتب اسمك والمشكلة.")
-    elif "last_code" in st.session_state:
-        show_confirmation(database.find_ticket(get_db(), st.session_state.last_code))
+    with st.container(key="hero"):
+        form, print_out = st.columns(2, gap="large", vertical_alignment="center")
+    with form:
+        st.title("اكتب مشكلتك وخذ رقمك", anchor=False)
+        st.html('<p class="lead">نحوّلها للقسم المناسب على طول، وتتابع الرد برمز خاص فيك.</p>')
+        # A new form after each ticket empties the boxes, so it is not sent twice by mistake.
+        with st.form(f"new_ticket_{st.session_state.get('sent_count', 0)}"):
+            customer = st.text_input("الاسم", max_chars=60)
+            message = st.text_area(
+                "المشكلة", placeholder="مثال: ما أقدر أدخل حسابي من أمس", max_chars=1000, height=150
+            )
+            sent = st.form_submit_button("افتح التذكرة", type="primary", width="stretch")
+        if sent and customer.strip() and message.strip():
+            open_ticket(customer.strip(), message.strip())
+        elif sent:
+            st.warning("اكتب اسمك والمشكلة، ثم افتح التذكرة.")
+    with print_out:
+        code = st.session_state.get("last_code")
+        ticket = database.find_ticket(get_db(), code) if code else None
+        st.html(views.printed_ticket(ticket, printing=st.session_state.pop("just_sent", False)))
+        if ticket:
+            st.html('<p class="note">احتفظ بالرمز، تحتاجه عشان تشوف الرد:</p>')
+            st.code(ticket["code"], language=None)
 
 
-def show_confirmation(ticket):
-    st.success(f"وصلتنا تذكرتك رقم {ticket['id']}. احتفظ برمز المتابعة:")
-    st.code(ticket["code"], language=None)
-    if ticket["category"] == UNSURE:
-        st.info("النظام غير متأكد من نوع المشكلة، وبيحددها موظف.")
-    else:
-        st.info(f"القسم: {ticket['category']} · الأولوية: {ticket['priority']}")
+def open_ticket(customer, message):
+    category, confidence = choose_category(get_model(), message)
+    priority = choose_priority(message, category)
+    ticket = database.add_ticket(get_db(), customer, message, category, confidence, priority)
+    st.session_state.last_code = ticket["code"]
+    st.session_state.just_sent = True
+    st.session_state.sent_count = st.session_state.get("sent_count", 0) + 1
+    st.rerun()
 
 
 def follow_page():
-    st.title("تابع تذكرتك", anchor=False)
-    code = st.text_input("رمز المتابعة", st.session_state.get("last_code", ""))
-    if not code.strip():
-        return
+    st.title("وين وصلت تذكرتك؟", anchor=False)
+    with st.container(key="code"):
+        code = st.text_input(
+            "رمز المتابعة", st.session_state.get("last_code", ""), placeholder="6 حروف وأرقام"
+        )
+    if code.strip():
+        show_progress(code)
+
+
+@st.fragment(run_every="10s")
+def show_progress(code):
+    """Checks for news every 10 seconds, so a reply appears without a refresh."""
     ticket = database.find_ticket(get_db(), code)
     if ticket is None:
-        st.error("ما لقينا تذكرة بهذا الرمز. تأكد منه وجرّب مرة ثانية.")
+        st.error("ما فيه تذكرة بهذا الرمز. تأكد من الحروف والأرقام وجرّب مرة ثانية.")
         return
-    st.subheader(f"تذكرة {ticket['id']} · {ticket['status']}", anchor=False)
-    st.caption(f"القسم: {ticket['category']} · فُتحت {show_time(ticket['created_at'])}")
-    with st.chat_message("user"):
-        show_text(ticket["message"])
-    if not show_replies(ticket):
-        st.info("ما فيه رد إلى الآن.")
+    talk, print_out = st.columns([7, 5], gap="large")
+    with talk:
+        st.html(views.steps(ticket["status"]))
+        replies = database.list_replies(get_db(), ticket["id"])
+        st.html(views.conversation(ticket, replies))
+        if not replies:
+            st.html('<p class="note">ما وصل رد إلى الآن. خلّ الصفحة مفتوحة ويطلع لك هنا.</p>')
+    print_out.html(views.printed_ticket(ticket))
 
 
-def show_replies(ticket):
-    replies = database.list_replies(get_db(), ticket["id"])
-    for reply in replies:
-        with st.chat_message("assistant"):
-            show_text(reply["text"])
-            st.caption(show_time(reply["created_at"]))
-    return len(replies)
+# ---------- Employee ----------
 
 
-def staff_page():
-    st.title("تذاكر الدعم", anchor=False)
-    boxes = st.columns(3)
-    status = boxes[0].selectbox("الحالة", ["الكل", *database.STATUSES])
-    category = boxes[1].selectbox("القسم", ["الكل", *CATEGORIES])
-    order = boxes[2].selectbox("الترتيب", [NEWEST, BY_PRIORITY])
-    st.button("تحديث القائمة", icon=":material/refresh:")
+def inbox_page():
+    tickets = database.list_tickets(get_db())
+    if not tickets:
+        st.title("صندوق التذاكر", anchor=False)
+        st.info("ما فيه تذاكر إلى الآن. أول تذكرة يفتحها عميل تطلع هنا.")
+        return
+    # Keep the same ticket open when new ones arrive.
+    st.session_state.setdefault("opened", tickets[0]["id"])
+    ticket = next((t for t in tickets if t["id"] == st.session_state.opened), tickets[0])
 
-    tickets = [
+    side, thread, details = st.columns([4, 5, 2.6], gap="medium")
+    with side:
+        ticket_list()
+    with thread.container(key="thread"):
+        st.html(views.ticket_head(ticket))
+        replies = database.list_replies(get_db(), ticket["id"])
+        st.html(views.conversation(ticket, replies))
+        reply_box(ticket, len(replies))
+    with details:
+        ticket_details(ticket)
+
+
+@st.fragment(run_every="10s")
+def ticket_list():
+    """Checks for new tickets every 10 seconds, without touching the reply being typed."""
+    tickets = database.list_tickets(get_db())
+    search = st.text_input(
+        "بحث", placeholder="ابحث بالاسم أو الرقم أو النص", label_visibility="collapsed", icon=":material/search:"
+    ).strip()
+    status = st.segmented_control(
+        "الحالة", [ALL, *database.STATUSES], default=ALL, label_visibility="collapsed", width="stretch"
+    )
+    left, right = st.columns(2)
+    category = left.selectbox("القسم", [ALL, *CATEGORIES])
+    order = right.selectbox("الترتيب", [NEWEST, BY_PRIORITY])
+
+    shown = [
         ticket
-        for ticket in database.list_tickets(get_db())
-        if status in ("الكل", ticket["status"]) and category in ("الكل", ticket["category"])
+        for ticket in tickets
+        if status in (ALL, None, ticket["status"])
+        and category in (ALL, ticket["category"])
+        and (search == str(ticket["id"]) or search in ticket["customer"] or search in ticket["message"])
     ]
     if order == BY_PRIORITY:
-        tickets.sort(key=lambda ticket: PRIORITIES.index(ticket["priority"]))
-    if not tickets:
-        st.info("ما فيه تذاكر بهذا الفلتر.")
+        shown.sort(key=lambda ticket: PRIORITIES.index(ticket["priority"]))
+    if not shown:
+        st.info("ما فيه تذاكر تطابق البحث. غيّر الحالة أو القسم.")
         return
-
-    table = pd.DataFrame(
-        {
-            "رقم": ticket["id"],
-            "العميل": ticket["customer"][:20],
-            "المشكلة": ticket["message"][:50],
-            "القسم": ticket["category"],
-            "الأولوية": ticket["priority"],
-            "الحالة": ticket["status"],
-            "وقت الفتح": show_time(ticket["created_at"]),
-        }
-        for ticket in tickets
-    )
-    # to_html escapes the text, so nothing typed by a visitor runs in the page.
-    st.html(f'<div class="tickets">{table.to_html(index=False, border=0)}</div>')
-
-    by_id = {ticket["id"]: ticket for ticket in tickets}
-    numbers = list(by_id)
-    opened = st.session_state.get("opened_ticket")
-    st.session_state.opened_ticket = st.selectbox(
-        "افتح تذكرة",
-        numbers,
-        # Stay on the same ticket when the list changes.
-        index=numbers.index(opened) if opened in by_id else 0,
-        format_func=lambda number: f"{number} - {by_id[number]['customer']}: {by_id[number]['message'][:60]}",
-    )
-    show_ticket(by_id[st.session_state.opened_ticket])
+    with st.container(height=560, key="list", border=False):
+        for ticket in shown:
+            number = ticket["id"]
+            with st.container(key=f"row_{number}"):
+                st.html(views.ticket_row(ticket, number == st.session_state.opened))
+                # An invisible button covers the whole row.
+                if st.button(f"افتح تذكرة {number}", key=f"open_{number}"):
+                    st.session_state.opened = number
+                    st.rerun()
 
 
-def show_ticket(ticket):
+def reply_box(ticket, reply_count):
     number = ticket["id"]
-    with st.container(border=True):
-        st.subheader(f"تذكرة {number}", anchor=False)
-        show_text(f"{ticket['customer']}: {ticket['message']}")
-        st.caption(
-            f"فُتحت {show_time(ticket['created_at'])} · رمز المتابعة {ticket['code']}"
-            f" · توقع النموذج: {ticket['predicted']} · الثقة {ticket['confidence']:.0%}"
-        )
-        reply_count = show_replies(ticket)
-
-        # The ticket's values are part of the keys, so the boxes follow a change made elsewhere.
-        state = f"{number}-{ticket['category']}-{ticket['priority']}-{ticket['status']}"
-        boxes = st.columns(3)
-        category = boxes[0].selectbox(
-            "القسم", CATEGORIES, CATEGORIES.index(ticket["category"]), key=f"category-{state}"
-        )
-        priority = boxes[1].selectbox(
-            "الأولوية", PRIORITIES, PRIORITIES.index(ticket["priority"]), key=f"priority-{state}"
-        )
-        status = boxes[2].selectbox(
-            "الحالة", database.STATUSES, database.STATUSES.index(ticket["status"]), key=f"status-{state}"
-        )
-        if st.button("حفظ التعديل"):
-            database.update_ticket(get_db(), number, category, priority, status)
-            st.toast("انحفظ التعديل.")
-            st.rerun()
-
-        text = st.text_area(
-            "الرد" if reply_count else "الرد (اقتراح جاهز، عدّله قبل الإرسال)",
-            "" if reply_count else REPLIES.get(category, ""),
-            height=120,
-            key=f"reply-{number}-{category}-{reply_count}",
-        )
-        if st.button("إرسال الرد", type="primary"):
-            if text.strip():
-                # Save the boxes too, so a change made before replying is not lost.
-                database.update_ticket(get_db(), number, category, priority, status)
-                database.add_reply(get_db(), number, text.strip())
-                st.toast("انرسل الرد.")
-                st.rerun()
-            else:
-                st.warning("اكتب الرد أول.")
-
-
-def bar_chart(counts, title):
-    st.subheader(title, anchor=False)
-    data = counts.rename_axis("الاسم").reset_index(name="العدد")
-    bars = alt.Chart(data).encode(
-        x=alt.X("العدد:Q", axis=None, sort="descending"),
-        y=alt.Y("الاسم:N", sort="-x", title=None, axis=alt.Axis(labelFontSize=14, labelOverlap=False, orient="right", ticks=False, domain=False)),
+    text = st.text_area(
+        "ردك" if reply_count else "رد مقترح، عدّله قبل الإرسال",
+        "" if reply_count else REPLIES.get(ticket["category"], ""),
+        height=130,
+        key=f"reply-{number}-{ticket['category']}-{reply_count}",
     )
-    st.altair_chart(
-        bars.mark_bar(color="#0f766e", cornerRadius=3, height=20)
-        + bars.mark_text(align="right", dx=-6, fontSize=14).encode(text="العدد:Q"),
-        width="stretch",
-        height=40 * len(data) + 20,
-    )
+    send, send_and_close = st.columns(2)
+    sent = send.button("إرسال الرد", type="primary", width="stretch")
+    closed = send_and_close.button("إرسال وإغلاق التذكرة", width="stretch")
+    if not (sent or closed):
+        return
+    if not text.strip():
+        st.warning("اكتب الرد أول.")
+        return
+    database.add_reply(get_db(), number, text.strip())
+    if closed:
+        database.update_ticket(
+            get_db(), number, ticket["category"], ticket["priority"], database.SOLVED
+        )
+    st.toast("انرسل الرد وانغلقت التذكرة." if closed else "انرسل الرد.")
+    st.rerun()
+
+
+def ticket_details(ticket):
+    st.html(views.model_guess(ticket))
+    # The ticket's values are part of the keys, so the boxes follow a change made elsewhere.
+    state = f"{ticket['id']}-{ticket['category']}-{ticket['priority']}-{ticket['status']}"
+    keys = [f"{name}-{state}" for name in ("category", "priority", "status")]
+
+    def save():
+        database.update_ticket(get_db(), ticket["id"], *(st.session_state[key] for key in keys))
+        st.toast("انحفظ التعديل.")
+
+    fields = zip(("القسم", "الأولوية", "الحالة"), (CATEGORIES, PRIORITIES, database.STATUSES), keys)
+    for (label, options, key), value in zip(
+        fields, (ticket["category"], ticket["priority"], ticket["status"])
+    ):
+        st.selectbox(label, options, options.index(value), key=key, on_change=save)
 
 
 def dashboard_page():
-    st.title("لوحة المتابعة", anchor=False)
     numbers = database.statistics(get_db())
     if not numbers["total"]:
-        st.info("ما فيه تذاكر إلى الآن.")
+        st.title("لوحة المتابعة", anchor=False)
+        st.info("ما فيه تذاكر إلى الآن. الأرقام تطلع بعد أول تذكرة.")
         return
-    hours = numbers["average_hours"]
-    boxes = st.columns(4)
-    boxes[0].metric("كل التذاكر", numbers["total"])
-    boxes[1].metric("غير محلولة", numbers["unsolved"])
-    boxes[2].metric("أولوية عالية وغير محلولة", numbers["urgent"])
-    boxes[3].metric("متوسط وقت الحل", "-" if hours is None else f"{hours:.1f} ساعة")
+    tickets = database.list_tickets(get_db())
+    st.title(headline(numbers["unsolved"], numbers["urgent"]), anchor=False)
+    sorted_by_model = sum(ticket["predicted"] != UNSURE for ticket in tickets) / len(tickets)
+    st.html(
+        views.figures(
+            {
+                "كل التذاكر": numbers["total"],
+                "متوسط أول رد": views.duration(numbers["average_reply_hours"]),
+                "متوسط وقت الحل": views.duration(numbers["average_hours"]),
+                "صنّفها النظام لحاله": f"{sorted_by_model:.0%}",
+            }
+        )
+    )
+    right, left = st.columns([7, 5], gap="medium")
+    right.html(views.days_chart(last_days(tickets, 14)))
+    left.html(views.departments_chart(dict(Counter(t["category"] for t in tickets).most_common())))
+    waiting = [t for t in reversed(tickets) if t["status"] != database.SOLVED]
+    st.html(views.waiting_list(waiting[:4]))
 
-    tickets = pd.DataFrame([dict(ticket) for ticket in database.list_tickets(get_db())])
-    left, right = st.columns(2)
-    with left:
-        bar_chart(tickets["category"].value_counts(), "حسب القسم")
-    with right:
-        bar_chart(tickets["status"].value_counts(), "حسب الحالة")
+
+def headline(unsolved, urgent):
+    if not unsolved:
+        return "كل التذاكر انحلّت"
+    text = views.counted(unsolved, "تذكرة وحدة", "تذكرتين", "تذاكر", "تذكرة") + " تنتظر الحل"
+    if urgent:
+        text += "، منها " + views.counted(urgent, "وحدة", "ثنتين", "تذاكر", "تذكرة") + " بأولوية عالية"
+    return text
 
 
-st.set_page_config(page_title="Arabic Support Desk", page_icon="🎫", layout="wide")
-st.markdown(STYLE, unsafe_allow_html=True)
-page = st.navigation(
-    {
-        "العميل": [
-            st.Page(new_ticket_page, title="تذكرة جديدة", icon=":material/add_circle:", url_path="new", default=True),
-            st.Page(follow_page, title="متابعة تذكرة", icon=":material/search:", url_path="follow"),
-        ],
-        "الموظف": [
-            st.Page(staff_page, title="التذاكر", icon=":material/inbox:", url_path="tickets"),
-            st.Page(dashboard_page, title="لوحة المتابعة", icon=":material/bar_chart:", url_path="dashboard"),
-        ],
-    }
-)
-if not TICKETS_DB:
-    st.sidebar.caption("نسخة تجريبية مشتركة: أي زائر يشوف التذاكر، فلا تكتب بيانات حقيقية.")
+def last_days(tickets, count):
+    opened = Counter(ticket["created_at"][:10] for ticket in tickets)
+    solved = Counter(ticket["solved_at"][:10] for ticket in tickets if ticket["solved_at"])
+    days = [database.now().date() - timedelta(days=back) for back in reversed(range(count))]
+    return [(f"{day.day}/{day.month}", opened[str(day)], solved[str(day)]) for day in days]
+
+
+# ---------- Frame around every page ----------
+
+st.set_page_config(page_title="وصل | نظام الدعم الفني", page_icon="🎫", layout="wide")
+st.html(f"<style>{Path(__file__).with_name('style.css').read_text(encoding='utf-8')}</style>")
+PAGES = [
+    st.Page(new_ticket_page, title="افتح تذكرة", url_path="new", default=True),
+    st.Page(follow_page, title="تابع تذكرتك", url_path="follow"),
+    st.Page(inbox_page, title="صندوق الموظف", url_path="tickets"),
+    st.Page(dashboard_page, title="لوحة المتابعة", url_path="dashboard"),
+]
+page = st.navigation(PAGES, position="hidden")
+with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="small"):
+    st.html('<div class="brand"><i></i><b>وصل</b></div>', width="content")
+    for number, link in enumerate(PAGES):
+        with st.container(key=f"{'current' if link == page else 'link'}_{number}", width="content"):
+            st.page_link(link, width="content")
 page.run()
+if not TICKETS_DB:
+    st.html('<p class="demo">نسخة تجريبية مشتركة: أي زائر يشوف التذاكر، فلا تكتب بيانات حقيقية.</p>')

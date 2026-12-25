@@ -1,6 +1,6 @@
-# Arabic Support Desk
+# Wasl (وصل): Arabic support desk
 
-A support ticket system in Arabic. It reads each new ticket, picks the department and priority, and suggests a reply for an employee to review.
+A support ticket system in Arabic. "Wasl" means both "receipt" and "arrived". It reads each new ticket, picks the department and priority, and suggests a reply for an employee to review.
 
 **Try it:** https://sattam-support-desk.streamlit.app
 
@@ -8,12 +8,12 @@ A support ticket system in Arabic. It reads each new ticket, picks the departmen
 
 **Customer**
 - Opens a ticket and gets its number and a follow-up code.
-- Uses the code to see the status and replies.
+- Uses the code to follow the status. Replies appear without a refresh.
 
 **Employee**
-- Sees every ticket, sorts by newest or priority, and filters by status or department.
-- Corrects the department or priority, changes the status and replies.
-- Checks a dashboard: unsolved tickets, high-priority tickets and average time to solve.
+- Works from an inbox: new tickets arrive on their own, with search, filters and sorting.
+- Replies, closes tickets, and corrects the department or priority.
+- Checks a dashboard: unsolved tickets, high-priority tickets, average time to reply and solve, and the last 14 days.
 
 ## How a ticket is sorted
 
@@ -49,6 +49,7 @@ To run the tests, install `pytest` and run `python -m pytest`.
 | File | Purpose |
 |---|---|
 | `app.py` | Pages for the customer and the employee |
+| `views.py`, `style.css` | The design: tickets, conversation, charts and colours |
 | `database.py` | Saves and reads tickets (SQLite) |
 | `triage.py` | Picks the department and priority |
 | `classifier.py` | The trained model and the keyword rules |

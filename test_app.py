@@ -9,6 +9,7 @@ import demo_data
 from classifier import load_data, train
 from replies import REPLIES
 from triage import BASE_PRIORITY, UNSURE, choose_category, choose_priority
+from views import counted
 
 
 @pytest.fixture(scope="module")
@@ -90,10 +91,18 @@ def open_page(tmp_path, monkeypatch):
     monkeypatch.setenv("TICKETS_DB", str(tmp_path / "tickets.db"))
 
     def run(page):
-        script = Path("app.py").read_text(encoding="utf-8").replace("page.run()", f"{page}()")
+        script = Path("app.py").read_text(encoding="utf-8").replace("page.run()", f"{page}()").replace("__file__", repr(str(Path("app.py").resolve())))
         return AppTest.from_string(script, default_timeout=60).run()
 
     return run
+
+
+def page_html(app):
+    return "".join(part.proto.body for part in app.get("html"))
+
+
+def button(app, label):
+    return next(b for b in app.button if b.label == label)
 
 
 def test_ticket_goes_from_the_customer_to_the_employee_and_back(open_page):
@@ -102,36 +111,55 @@ def test_ticket_goes_from_the_customer_to_the_employee_and_back(open_page):
     customer.text_area[0].input("ما يفتح معي الموقع من أمس")
     customer.button[0].click().run()
     assert not customer.exception
-    assert "رقم 1." in customer.success[0].value
+    assert "<b>1</b>" in page_html(customer)
     assert customer.text_input[0].value == ""
     code = customer.code[0].value
 
-    employee = open_page("staff_page")
-    assert employee.subheader[0].value == "تذكرة 1"
-    employee.selectbox[-1].select(database.SOLVED).run()
-    next(b for b in employee.button if b.label == "إرسال الرد").click().run()
+    employee = open_page("inbox_page")
+    assert "سعد" in page_html(employee)
+    button(employee, "إرسال وإغلاق التذكرة").click().run()
     assert not employee.exception
 
     visitor = open_page("follow_page")
     visitor.text_input[0].input(code).run()
-    assert visitor.subheader[0].value == f"تذكرة 1 · {database.SOLVED}"
-    assert any("استعادة كلمة المرور" in part.proto.body for part in visitor.get("html"))
+    assert "استعادة كلمة المرور" in page_html(visitor)
+    assert f"<dd>{database.SOLVED}</dd>" in page_html(visitor)
 
 
 def test_employee_stays_on_the_same_ticket_when_a_new_one_arrives(open_page, tmp_path):
     db = database.connect(tmp_path / "tickets.db")
     add(db), add(db)
-    employee = open_page("staff_page")
-    employee.selectbox[3].select(1).run()
+    employee = open_page("inbox_page")
+    button(employee, "افتح تذكرة 1").click().run()
     add(db)
     employee.run()
-    assert employee.selectbox[3].value == 1
-    assert len(employee.selectbox[3].options) == 3
+    assert employee.session_state.opened == 1
+    assert button(employee, "افتح تذكرة 3")
+
+
+def test_a_changed_box_is_saved_at_once(open_page, tmp_path):
+    db = database.connect(tmp_path / "tickets.db")
+    code = add(db)["code"]
+    employee = open_page("inbox_page")
+    next(box for box in employee.selectbox if box.label == "الأولوية").select("عالية").run()
+    assert database.find_ticket(db, code)["priority"] == "عالية"
+
+
+def test_dashboard(open_page, tmp_path):
+    assert not open_page("dashboard_page").exception
+    add(database.connect(tmp_path / "tickets.db"))
+    assert open_page("dashboard_page").title[0].value == "تذكرة وحدة تنتظر الحل"
+
+
+def test_arabic_numbers():
+    words = ("تذكرة", "تذكرتين", "تذاكر", "تذكرة")
+    assert [counted(n, *words) for n in (1, 2, 3, 11)] == ["تذكرة", "تذكرتين", "3 تذاكر", "11 تذكرة"]
 
 
 def test_typed_html_stays_as_text(open_page, tmp_path):
     db = database.connect(tmp_path / "tickets.db")
     database.add_ticket(db, "<b>سعد</b>", "<img src=x>", "شكوى", 0.9, "عالية")
-    page = "".join(part.proto.body for part in open_page("staff_page").get("html"))
-    assert "&lt;img src=x&gt;" in page
-    assert "<img" not in page and "<b>" not in page
+    for page in ("inbox_page", "dashboard_page"):
+        html = page_html(open_page(page))
+        assert "&lt;img src=x&gt;" in html
+        assert "<img" not in html and "<b>سعد" not in html

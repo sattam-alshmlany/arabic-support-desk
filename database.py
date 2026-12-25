@@ -103,7 +103,9 @@ def statistics(db):
         "SELECT COUNT(*) AS total,"
         " COALESCE(SUM(status != 'محلولة'), 0) AS unsolved,"
         " COALESCE(SUM(status != 'محلولة' AND priority = 'عالية'), 0) AS urgent,"
-        " AVG((julianday(solved_at) - julianday(created_at)) * 24) AS average_hours"
+        " AVG((julianday(solved_at) - julianday(created_at)) * 24) AS average_hours,"
+        " AVG((julianday((SELECT MIN(created_at) FROM replies WHERE ticket_id = tickets.id))"
+        " - julianday(created_at)) * 24) AS average_reply_hours"
         " FROM tickets"
     ).fetchone()
     return dict(row)
