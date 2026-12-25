@@ -40,7 +40,7 @@ def failed_tries():
 def sign_in_page():
     welcome, form = st.columns(2, gap="large", vertical_alignment="top")
     with welcome:
-        st.title("مساحة فريق الدعم", anchor=False)
+        st.title("بوابة فريق الدعم", anchor=False)
         st.html(
             '<p class="lead">كل تذكرة توصل للموظف المختص الأقل ضغطاً، ولها موعد رد.'
             " والمشرف يشوف وين التأخير ويتصرف.</p>"
@@ -126,6 +126,14 @@ def messages(ticket_id):
     st.html(views.conversation(ticket, tickets.list_replies(get_db(), ticket_id)))
 
 
+def matches(ticket, search):
+    return (
+        search.upper() in (str(ticket["id"]), ticket["code"])
+        or search in ticket["customer"]
+        or search in ticket["message"]
+    )
+
+
 @st.fragment(run_every="8s")
 def ticket_list():
     """Checks for new tickets every few seconds, without touching the reply being typed."""
@@ -135,7 +143,7 @@ def ticket_list():
     is_supervisor = person["role"] == team.SUPERVISOR
     st.session_state.setdefault("inbox_view", OPEN)
     search = st.text_input(
-        "بحث", placeholder="ابحث بالاسم أو الرقم أو النص", label_visibility="collapsed", icon=":material/search:"
+        "بحث", placeholder="ابحث بالاسم أو الرقم أو رمز المتابعة", label_visibility="collapsed", icon=":material/search:"
     ).strip()
     view = st.segmented_control(
         "العرض", list(VIEWS), key="inbox_view", label_visibility="collapsed", width="stretch"
@@ -159,7 +167,7 @@ def ticket_list():
         and category in (ALL, ticket["category"])
         and employee in (ALL, ticket["employee"] or NOBODY)
         and ticket[time_field] > start
-        and (search == str(ticket["id"]) or search in ticket["customer"] or search in ticket["message"])
+        and matches(ticket, search)
     ]
     if not shown:
         st.info("ما فيه تذاكر هنا. غيّر العرض أو الفلاتر.")
@@ -204,20 +212,24 @@ def reply_box(ticket, person):
 def ticket_details(ticket, person):
     db, number = get_db(), ticket["id"]
     st.html(views.model_guess(ticket))
+    st.html('<p class="note">التصنيف غلط؟ غيّر القسم، وينحفظ على طول.</p>')
 
     # The ticket's value is part of each key, so the box follows a change made elsewhere.
     def box(label, options, value, save, show=str):
         key = f"{label}-{number}-{value}"
-        st.selectbox(
-            label, options, options.index(value), key=key, format_func=show,
-            on_change=lambda: save(st.session_state[key]),
-        )
+
+        def change():
+            st.session_state.saved = (number, save(st.session_state[key]) or f"انحفظ التغيير: {label}")
+
+        st.selectbox(label, options, options.index(value), key=key, format_func=show, on_change=change)
 
     def save_category(category):
         tickets.set_category(db, number, category)
         after = next(each for each in tickets.list_tickets(db) if each["id"] == number)
-        moved = after["assignee"] != ticket["assignee"]
-        st.toast(f"انتقلت التذكرة إلى {after['employee']}." if moved else "انحفظ القسم.")
+        if after["assignee"] != ticket["assignee"]:
+            message = f"انحفظ القسم، وانتقلت التذكرة إلى {after['employee']}"
+            st.toast(message)  # The ticket may leave this person's list, so say it here too.
+            return message
 
     box("القسم", CATEGORIES, ticket["category"], save_category)
     box("الأولوية", PRIORITIES, ticket["priority"], lambda value: tickets.set_priority(db, number, value))
@@ -226,3 +238,6 @@ def ticket_details(ticket, person):
         names = {each["id"]: each["name"] for each in team.list_team(db) if each["role"] == team.EMPLOYEE}
         names[None] = NOBODY
         box("الموظف", list(names), ticket["assignee"], lambda value: tickets.set_employee(db, number, value), names.get)
+    saved_number, message = st.session_state.get("saved", (None, None))
+    if saved_number == number:
+        st.success(message, icon=":material/check_circle:")

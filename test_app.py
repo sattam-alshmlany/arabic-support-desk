@@ -158,6 +158,16 @@ def test_summary_counts_only_the_period(db, people):
     assert day["solve_hours"] == pytest.approx(2, abs=0.01)
 
 
+def test_corrections_of_the_model_are_measured(db, people):
+    right, wrong = add(db), add(db)
+    tickets.set_category(db, wrong["id"], SALARIES)
+    for ticket in (right, wrong):
+        tickets.staff_reply(db, ticket["id"], "تم", "أحمد")
+    now = database.now()
+    result = tickets.summary(tickets.list_tickets(db), now - timedelta(hours=1), now + timedelta(minutes=1))
+    assert result["model_right"] == 0.5
+
+
 # ---------- Accounts ----------
 
 
@@ -289,6 +299,19 @@ def test_employee_sees_only_their_tickets(visit, db, people):
     assert "فهد" in html(visit("staff.inbox_page", "c"))
     assert "فهد" not in html(visit("staff.inbox_page", "a"))
     assert "فهد" in html(visit("staff.inbox_page", "boss"))
+
+
+def test_search_by_code_and_confirmed_change(visit, db):
+    first, second = add(db, customer="فهد"), add(db, customer="منى")
+    page = visit("staff.inbox_page", "boss")
+    page.text_input[0].input(second["code"].lower()).run()
+    labels = [each.label for each in page.button]
+    assert f"افتح تذكرة {second['id']}" in labels and f"افتح تذكرة {first['id']}" not in labels
+    opened = next(each for each in (first, second) if each["id"] == page.session_state.opened)
+    assert opened["code"] in html(page)
+    next(box for box in page.selectbox if box.label == "الأولوية").select("عالية").run()
+    assert "انحفظ" in page.success[0].value
+    assert again(db, opened)["priority"] == "عالية"
 
 
 def test_dashboard_with_and_without_tickets(visit, db):

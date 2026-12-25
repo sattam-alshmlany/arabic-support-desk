@@ -34,6 +34,8 @@
 /* The browser's memory of who is signed in: works without showing anything */
 .st-key-read_memory, [class*="st-key-save_memory"] { position: absolute; }
 
+[role="listbox"], [role="listbox"] * { direction: rtl; text-align: right; }
+
 /* Top bar */
 .st-key-topbar, .st-key-staffbar {
   background: var(--cobalt); box-shadow: 0 0 0 100vmax var(--cobalt); clip-path: inset(0 -100vmax);
@@ -134,6 +136,7 @@
 .head { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .head > b { background: var(--paper); padding: 12px 16px; font: 800 1.5rem/1 var(--display); border-radius: 4px; }
 .head strong { font: 700 1.15rem/1.4 var(--display); overflow-wrap: anywhere; }
+.head .code { color: var(--ink); font-weight: 700; letter-spacing: .06em; user-select: all; }
 .head span { display: block; color: var(--muted); font-size: .92rem; }
 .guess { background: var(--paper); padding: 16px; border-radius: 6px; }
 .guess p { margin: 0; font-size: .95rem; }
@@ -166,7 +169,7 @@
 .tile.late span { color: #fff; }
 .tile.period { background: transparent; border-color: #b9c2dc; }
 [class*="st-key-tile_"]:hover .tile, [class*="st-key-person_"]:hover .load { border-color: var(--cobalt); box-shadow: inset 0 0 0 1px var(--cobalt); }
-.measures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 32px; padding: 16px 0; border-block: 2px solid var(--ink); }
+.measures { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 16px 32px; padding: 16px 0; border-block: 2px solid var(--ink); }
 .measure span { color: var(--muted); display: block; }
 .measure b { font: 700 1.6rem/1.5 var(--display); display: block; }
 .measure small { font-size: .9rem; font-weight: 600; }
@@ -209,7 +212,8 @@
   .ticket > div { padding: 16px; }
   .ticket .number b { font-size: 3.2rem; }
   .ticket .where { font-size: 1.2rem; }
-  .measures { grid-template-columns: 1fr; gap: 10px; }
+  .measures { grid-template-columns: 1fr 1fr; gap: 14px 20px; }
+  .measure b { font-size: 1.3rem; }
   .st-key-tiles .stHorizontalBlock { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .st-key-tiles .stColumn { min-width: 0; width: auto; }
   .tile { padding: 10px 14px; }

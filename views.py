@@ -120,7 +120,7 @@ def ticket_head(ticket):
     employee = escape(ticket["employee"] or "بدون موظف")
     return (
         f'<div class="head {paper(ticket)}"><b>{ticket["id"]}</b><div>'
-        f"<strong>{escape(ticket['customer'])}</strong><span>عند {employee}</span></div>"
+        f"<strong>{escape(ticket['customer'])}</strong><span>عند {employee}، رمز المتابعة <b class=\"code\">{ticket['code']}</b></span></div>"
         f'<em class="time {kind}">{time}</em></div>'
     )
 

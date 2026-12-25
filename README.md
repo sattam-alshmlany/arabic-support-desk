@@ -14,7 +14,7 @@ To see the team's side, open "دخول فريق الدعم" and choose the demo 
 
 **Supervisor:** sees everything.
 - A dashboard for the last hour, day, week or month. Click a number to open the tickets behind it.
-- The load on each employee, and how the times compare with the period before.
+- The load on each employee, how the times compare with the period before, and how often employees had to correct the model.
 - Controls: who is available, which departments they know, how long each priority may wait, and moving a ticket by hand.
 
 ## How a ticket finds its employee

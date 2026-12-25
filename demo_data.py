@@ -21,7 +21,8 @@ TEAM = [
 ]
 
 HOUR, DAY = 60, 24 * 60
-# customer, message, minutes ago, minutes until the reply, minutes until solved, a later customer message
+# customer, message, minutes ago, minutes until the reply, minutes until solved, a later customer message,
+# and the right department if an employee corrected the model
 TICKETS = [
     ("نورة", "الموقع يقول كلمة السر غلط وأنا متأكد منها", 27 * DAY, 45, 3 * HOUR, None),
     ("فهد", "متى ينزل راتب الشهر هذا", 24 * DAY, 130, 5 * HOUR, None),
@@ -47,7 +48,8 @@ TICKETS = [
     ("غادة", "عقدي فيه مسمى وظيفي غلط", 26 * HOUR, 75, 9 * HOUR, None),
     ("مشعل", "كم تكلفة الخدمة عندكم", 21 * HOUR, 30, 70, None),
     ("العنود", "انحسب علي غياب وأنا كنت مداومة", 17 * HOUR, 65, None, "أرفقت لكم صورة الحضور، متى يتعدل؟"),
-    ("سعد", "التطبيق يطلعني كل ما أدخل", 12 * HOUR, 28, 5 * HOUR, None),
+    # The model really gets this one wrong, and an employee corrects it.
+    ("سعد", "رقم الآيبان غلط في حسابي", 12 * HOUR, 28, 5 * HOUR, None, "الرواتب"),
     ("بدر", "أبغى نسخة العقد بالإنجليزي", 9 * HOUR, 50, None, None),
     ("وعد", "الراتب نزل ناقص هذا الشهر", 7 * HOUR, 40, 3 * HOUR, None),
     ("حمد", "أبي أشتكي على موظف الاستقبال", 5 * HOUR, 35, None, None),
@@ -91,16 +93,17 @@ def _reset(run, model):
         _write(run, model, number, *ticket)
 
 
-def _write(run, model, number, customer, message, ago, reply_after, solve_after, later_message):
+def _write(run, model, number, customer, message, ago, reply_after, solve_after, later_message, corrected=None):
     opened = now() - timedelta(minutes=ago)
-    category, confidence = choose_category(model, message)
+    predicted, confidence = choose_category(model, message)
+    category = corrected or predicted
     priority = choose_priority(message, category)
     row = run(
         "SELECT id FROM tickets WHERE demo = %s OR (demo IS NULL AND customer = %s AND message = %s)",
         (number, customer, message),
     ).fetchone()
     if row is None:
-        code = open_ticket(run, customer, message, category, confidence, priority, opened)
+        code = open_ticket(run, customer, message, predicted, confidence, priority, opened)
         row = run("SELECT id FROM tickets WHERE code = %s", (code,)).fetchone()
     assign(run, row["id"], None)
     employee = choose_employee(run, category)
@@ -110,7 +113,7 @@ def _write(run, model, number, customer, message, ago, reply_after, solve_after,
         "UPDATE tickets SET demo = %s, message = %s, predicted = %s, confidence = %s, category = %s,"
         " priority = %s, status = %s, created_at = %s, solved_at = %s WHERE id = %s",
         (
-            number, message, category, confidence, category, priority, status, time_text(opened),
+            number, message, predicted, confidence, category, priority, status, time_text(opened),
             time_text(opened + timedelta(minutes=solve_after)) if solve_after else None, row["id"],
         ),
     )

@@ -17,6 +17,11 @@ from triage import PRIORITIES
 # How the chart divides each period: number of bars, and what is written under them.
 BARS = {"آخر ساعة": (6, "time"), "24 ساعة": (12, "hour"), "7 أيام": (7, "day"), "30 يوم": (15, "day")}
 
+# Hours the supervisor can choose from, and how they are written.
+WAITING_TIMES = {
+    0.25: "ربع ساعة", 0.5: "نص ساعة", 1: "ساعة", 2: "ساعتين", 4: "4 ساعات", 8: "8 ساعات", 24: "يوم", 48: "يومين",
+}
+
 
 def go_to_inbox(view, period=ALL, category=ALL, employee=ALL, ticket=None):
     """Open the inbox showing exactly the tickets behind a number."""
@@ -80,6 +85,7 @@ def numbers(period, category):
                 time_measure("متوسط أول رد", current["reply_hours"], before["reply_hours"]),
                 time_measure("متوسط وقت الحل", current["solve_hours"], before["solve_hours"]),
                 share_measure("ردود في وقتها", current["on_time"], before["on_time"]),
+                share_measure("تصنيف ما احتاج تصحيح", current["model_right"], before["model_right"]),
             ]
         )
     )
@@ -188,8 +194,10 @@ def team_page():
             saved = tickets.get_targets(db)
             for priority in PRIORITIES:
                 key = f"target-{priority}-{saved[priority]}"
-                st.number_input(
-                    f"أولوية {priority} (بالساعات)", 0.25, 168.0, float(saved[priority]), 0.25, "%g", key=key,
+                choices = sorted({*WAITING_TIMES, saved[priority]})
+                st.selectbox(
+                    f"أولوية {priority}", choices, choices.index(saved[priority]), key=key,
+                    format_func=lambda hours: WAITING_TIMES.get(hours) or views.duration(hours),
                     on_change=lambda priority=priority, key=key: tickets.set_target(
                         db, priority, st.session_state[key]
                     ),

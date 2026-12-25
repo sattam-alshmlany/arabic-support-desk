@@ -57,7 +57,7 @@ def customer_bar(pages, person):
         if person is None:
             st.page_link(pages["sign_in"], label="دخول فريق الدعم", width="content")
         else:
-            st.page_link(pages["inbox"], label="ارجع لمساحة الفريق", width="content")
+            st.page_link(pages["inbox"], label="ارجع لبوابة الفريق", width="content")
 
 
 def staff_bar(pages, current, person):

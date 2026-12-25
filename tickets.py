@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 from database import now, time_text
+from triage import UNSURE
 
 NEW, WORKING, SOLVED = "جديدة", "قيد المعالجة", "محلولة"
 STATUSES = [NEW, WORKING, SOLVED]
@@ -234,4 +235,8 @@ def summary(tickets, start, end):
         "reply_hours": average(hours_between(ticket, "replied_at") for ticket in answered),
         "solve_hours": average(hours_between(ticket, "solved_at") for ticket in solved),
         "on_time": average(ticket["on_time"] for ticket in answered),
+        # Of the tickets the model sorted by itself, how many the employees left as they were.
+        "model_right": average(
+            ticket["category"] == ticket["predicted"] for ticket in answered if ticket["predicted"] != UNSURE
+        ),
     }
