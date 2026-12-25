@@ -7,13 +7,13 @@ A support ticket system in Arabic. It reads each new ticket, picks the departmen
 ## What it does
 
 **Customer**
-- Opens a ticket and gets a follow-up code.
+- Opens a ticket and gets its number and a follow-up code.
 - Uses the code to see the status and replies.
 
 **Employee**
-- Sees tickets sorted by priority, and filters them by status or department.
+- Sees every ticket, sorts by newest or priority, and filters by status or department.
 - Corrects the department or priority, changes the status and replies.
-- Checks a dashboard: unsolved tickets, urgent tickets and average time to solve.
+- Checks a dashboard: unsolved tickets, high-priority tickets and average time to solve.
 
 ## How a ticket is sorted
 
@@ -26,7 +26,7 @@ In 5-fold cross-validation, the model is right on 83% of 200 example sentences (
 ## Limits
 
 - The example sentences and demo tickets are made up. Accuracy on real messages may be lower.
-- The online version is a demo. Tickets are saved in a file and each visitor has separate ones, but the free host may erase the file when it restarts.
+- The online version is a shared demo: every visitor sees the same tickets. The free host may erase them when it restarts.
 - There is no employee login, so it is not ready for real customers.
 
 ## Run it

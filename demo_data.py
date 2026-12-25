@@ -29,15 +29,16 @@ TICKETS = [
 ]
 
 
-def fill(db, workspace, model):
+def fill(db, model):
     for number, (customer, message, days, hours) in enumerate(TICKETS):
-        opened = now() - timedelta(days=days, minutes=20 + 7 * number)
+        # Later tickets are newer, so the numbers follow the time.
+        opened = now() - timedelta(days=days, minutes=7 * (len(TICKETS) - number))
         category, confidence = choose_category(model, message)
         priority = choose_priority(message, category)
-        code = add_ticket(db, workspace, customer, message, category, confidence, priority, opened)
-        ticket_id = db.execute("SELECT id FROM tickets WHERE code = ?", (code,)).fetchone()["id"]
+        ticket = add_ticket(db, customer, message, category, confidence, priority, opened)
         if hours != 0:
             reply = REPLIES.get(category, REPLIES["استفسار عام"])
-            add_reply(db, ticket_id, reply, opened + timedelta(minutes=30))
+            add_reply(db, ticket["id"], reply, opened + timedelta(minutes=30))
         if hours:
-            update_ticket(db, ticket_id, category, priority, SOLVED, opened + timedelta(hours=hours))
+            solved = opened + timedelta(hours=hours)
+            update_ticket(db, ticket["id"], category, priority, SOLVED, solved)

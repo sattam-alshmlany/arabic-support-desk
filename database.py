@@ -9,9 +9,8 @@ STATUSES = [NEW, WORKING, SOLVED]
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS tickets (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT NOT NULL UNIQUE,
-    workspace TEXT NOT NULL,
     customer TEXT NOT NULL,
     message TEXT NOT NULL,
     predicted TEXT NOT NULL,
@@ -50,30 +49,25 @@ def _time(moment):
     return (moment or now()).isoformat(timespec="seconds")
 
 
-def add_ticket(db, workspace, customer, message, category, confidence, priority, at=None):
-    """Save a ticket and return the code the customer uses to follow it."""
+def add_ticket(db, customer, message, category, confidence, priority, at=None):
+    """Save a ticket and return it with its number (id) and follow-up code."""
     code = "".join(secrets.choice(CODE_CHARACTERS) for _ in range(6))
     with db:
         db.execute(
-            "INSERT INTO tickets (code, workspace, customer, message, predicted,"
-            " confidence, category, priority, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (code, workspace, customer, message, category, confidence, category, priority, NEW, _time(at)),
+            "INSERT INTO tickets (code, customer, message, predicted, confidence,"
+            " category, priority, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (code, customer, message, category, confidence, category, priority, NEW, _time(at)),
         )
-    return code
+    return find_ticket(db, code)
 
 
 def find_ticket(db, code):
-    """The code alone is enough, so the customer can follow the ticket from any device."""
     return db.execute("SELECT * FROM tickets WHERE code = ?", (code.strip().upper(),)).fetchone()
 
 
-def list_tickets(db, workspace):
-    """Unsolved first, then by priority, then oldest first."""
-    return db.execute(
-        "SELECT * FROM tickets WHERE workspace = ? ORDER BY status = 'محلولة',"
-        " CASE priority WHEN 'عالية' THEN 0 WHEN 'متوسطة' THEN 1 ELSE 2 END, created_at",
-        (workspace,),
-    ).fetchall()
+def list_tickets(db):
+    """Newest first."""
+    return db.execute("SELECT * FROM tickets ORDER BY id DESC").fetchall()
 
 
 def update_ticket(db, ticket_id, category, priority, status, at=None):
@@ -104,13 +98,12 @@ def list_replies(db, ticket_id):
     ).fetchall()
 
 
-def statistics(db, workspace):
+def statistics(db):
     row = db.execute(
         "SELECT COUNT(*) AS total,"
         " COALESCE(SUM(status != 'محلولة'), 0) AS unsolved,"
         " COALESCE(SUM(status != 'محلولة' AND priority = 'عالية'), 0) AS urgent,"
         " AVG((julianday(solved_at) - julianday(created_at)) * 24) AS average_hours"
-        " FROM tickets WHERE workspace = ?",
-        (workspace,),
+        " FROM tickets"
     ).fetchone()
     return dict(row)
