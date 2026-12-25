@@ -14,19 +14,24 @@ st.secrets.load_if_toml_exists()
 DATABASE_URL = os.environ.get("DATABASE_URL") or os.path.join(tempfile.gettempdir(), "wasl.db")
 # A demo has a made-up team and tickets, open to visitors. Set DEMO=no to use the app for real.
 DEMO = os.environ.get("DEMO") != "no"
-# The password of the first supervisor account, whose username is "admin".
+# The first password of the supervisor account whose username is "admin". After that it is changed
+# in the app, and this one stops working. Never write a password in the code.
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 
 # Streamlit's free host hides cookies from the app, so the browser keeps the session in its own
-# storage and hands it over when the page opens.
+# storage and hands it over when the page opens. Each tab also keeps its own, so two tabs can be
+# signed in as two people.
 browser_memory = st.components.v2.component(
     "browser_memory",
     js="""
     export default function ({ data, setStateValue }) {
       const name = "wasl_session";
-      if (data.save === null) setStateValue("token", localStorage.getItem(name) || "");
-      else if (data.save) localStorage.setItem(name, data.save);
-      else localStorage.removeItem(name);
+      if (data.save === null) {
+        setStateValue("token", sessionStorage.getItem(name) || localStorage.getItem(name) || "");
+      } else {
+        sessionStorage.setItem(name, data.save);
+        localStorage.setItem(name, data.save);
+      }
     }
     """,
 )
@@ -40,8 +45,8 @@ def get_model():
 @st.cache_resource(show_spinner="نجهّز التذاكر...")
 def _connect():
     db = database.connect(DATABASE_URL)
-    if ADMIN_PASSWORD and not any(person["username"] == "admin" for person in team.list_team(db)):
-        team.add_person(db, "admin", "المشرف", team.SUPERVISOR, password=ADMIN_PASSWORD)
+    if ADMIN_PASSWORD:
+        team.prepare_admin(db, ADMIN_PASSWORD)
     return db
 
 
@@ -80,8 +85,11 @@ def current_person():
 
 
 def sign_in(person):
+    """Start as this person, forgetting what the last person had open."""
+    st.session_state.clear()
     st.session_state.token = team.start_session(get_db(), person["id"])
     st.session_state.save_token = True
+    st.session_state.just_signed_in = True
 
 
 def sign_out():
@@ -94,7 +102,7 @@ def sign_out():
 def save_sign_in():
     """Tell the browser to keep the new session, or to forget it after signing out."""
     if st.session_state.get("save_token"):
-        browser_memory(data={"save": st.session_state.token}, key=f"save_memory_{bool(st.session_state.token)}")
+        browser_memory(data={"save": st.session_state.token}, key=f"save_memory_{st.session_state.token[:6]}")
 
 
 def covered_button(html, label, key):

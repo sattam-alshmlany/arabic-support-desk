@@ -43,16 +43,30 @@ TABLES = [
     expires_at TEXT NOT NULL
 )""",
     "CREATE TABLE IF NOT EXISTS targets (priority TEXT PRIMARY KEY, hours REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value REAL NOT NULL)",
+    # Every time a ticket changes hands or department: who did it, and why.
+    f"""CREATE TABLE IF NOT EXISTS moves (
+    id {NUMBER},
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+    kind TEXT NOT NULL,
+    actor INTEGER NOT NULL REFERENCES users(id),
+    from_employee INTEGER REFERENCES users(id),
+    to_employee INTEGER REFERENCES users(id),
+    old_category TEXT NOT NULL,
+    new_category TEXT NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL
+)""",
 ]
 # Added after the first version. A database that already has tickets gets them without losing any.
 NEW_COLUMNS = {
-    "tickets": {"assignee": "INTEGER REFERENCES users(id)", "demo": "INTEGER"},
+    "tickets": {"assignee": "INTEGER REFERENCES users(id)", "demo": "INTEGER", "assigned_at": "TEXT"},
     "replies": {"author": "TEXT", "from_customer": "INTEGER NOT NULL DEFAULT 0", "internal": "INTEGER NOT NULL DEFAULT 0"},
 }
 # Supabase can also put tables on a public web address. This closes it: only the app can read them.
 CLOSE_PUBLIC_ACCESS = [
     f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"
-    for table in ("users", "tickets", "replies", "sessions", "targets")
+    for table in ("users", "tickets", "replies", "sessions", "targets", "settings", "moves")
 ]
 
 

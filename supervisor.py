@@ -1,5 +1,6 @@
 """Pages for the supervisor: the dashboard, and the team."""
 from collections import Counter
+from datetime import timedelta
 from sqlite3 import IntegrityError
 
 import streamlit as st
@@ -12,7 +13,7 @@ from database import now, time_text
 from replies import REPLIES
 from shared import covered_button, current_person, get_db
 from staff import ALL, CATEGORIES, LATE, OPEN, PERIODS, SOLVED, WAITING
-from triage import PRIORITIES
+from triage import PRIORITIES, UNSURE
 
 # How the chart divides each period: number of bars, and what is written under them.
 BARS = {"آخر ساعة": (6, "time"), "24 ساعة": (12, "hour"), "7 أيام": (7, "day"), "30 يوم": (15, "day")}
@@ -21,6 +22,15 @@ BARS = {"آخر ساعة": (6, "time"), "24 ساعة": (12, "hour"), "7 أيام
 WAITING_TIMES = {
     0.25: "ربع ساعة", 0.5: "نص ساعة", 1: "ساعة", 2: "ساعتين", 4: "4 ساعات", 8: "8 ساعات", 24: "يوم", 48: "يومين",
 }
+
+TRANSFER_WAITS = {
+    0: "بدون انتظار", 2: "دقيقتين", 4: "4 دقائق", 10: "10 دقائق", 15: "ربع ساعة", 30: "نص ساعة", 60: "ساعة",
+}
+# When the alerts speak up.
+ALERT_DAYS = 7
+SERIOUS_RETURNS = 3
+MANY_TRANSFERS = 3
+WRONG_SHARE, ENOUGH_TICKETS = 0.2, 5
 
 
 def go_to_inbox(view, period=ALL, category=ALL, employee=ALL, ticket=None):
@@ -90,6 +100,14 @@ def numbers(period, category):
         )
     )
 
+    moves = tickets.list_moves(get_db())
+    with st.container(key="alerts"):
+        st.subheader("تنبيهات تلقائية", anchor=False)
+        for text, serious in find_alerts(everything, moves, team.list_team(get_db())) or [
+            ("ما فيه شيء يحتاج تدخلك.", None)
+        ]:
+            st.html('<p class="note">' + text + "</p>" if serious is None else views.alert(text, serious))
+
     urgent, load = st.columns([6, 5], gap="medium")
     with urgent.container(key="urgent"):
         st.subheader("الأقرب لموعد الرد", anchor=False)
@@ -102,13 +120,68 @@ def numbers(period, category):
                 go_to_inbox(WAITING, category=category, ticket=ticket["id"])
     with load.container(key="team_load"):
         st.subheader("ضغط الفريق", anchor=False)
-        team_load(chosen, period, category)
+        team_load(chosen, period, category, moves)
 
     chart, departments = st.columns([6, 5], gap="medium")
     chart.html(views.period_chart(f"انفتحت وانحلّت، {period}", chart_bars(chosen, period)))
     start = time_text(now() - length)
     opened = Counter(ticket["category"] for ticket in chosen if ticket["created_at"] > start)
     departments.html(views.departments_chart(dict(opened.most_common())))
+
+    with st.container(key="moves"):
+        st.subheader(f"سجل التغييرات والتحويلات، {period}", anchor=False)
+        shown = [
+            move
+            for move in moves
+            if move["created_at"] > start and category in (ALL, move["old_category"], move["new_category"])
+        ]
+        if not shown:
+            st.html('<p class="note">ما فيه تغيير قسم أو تحويل في هذه المدة.</p>')
+        for move in shown[:15]:
+            label = f"افتح التذكرة {move['ticket_id']} من السجل {move['id']}"
+            if covered_button(views.move_row(move), label, f"move_{move['id']}"):
+                go_to_inbox(ALL, ticket=move["ticket_id"])
+
+
+def count_moves(moves, employee, start):
+    """How often this employee changed a department, had that refused, or passed a ticket on."""
+    recent = [move for move in moves if move["created_at"] > start]
+    return {
+        tickets.CORRECTION: sum(m["kind"] == tickets.CORRECTION and m["actor"] == employee for m in recent),
+        tickets.RETURN: sum(m["kind"] == tickets.RETURN and m["to_employee"] == employee for m in recent),
+        tickets.WORKLOAD: sum(m["kind"] == tickets.WORKLOAD and m["actor"] == employee for m in recent),
+    }
+
+
+def find_alerts(everything, moves, people):
+    """Fixed rules, checked again every few seconds. Returns (text, is it serious)."""
+    alerts = []
+    employees = [person for person in people if person["role"] == team.EMPLOYEE]
+    start = time_text(now() - timedelta(days=ALERT_DAYS))
+    for person in employees:
+        counts = count_moves(moves, person["id"], start)
+        returned, passed_on = counts[tickets.RETURN], counts[tickets.WORKLOAD]
+        if returned:
+            number = views.counted(returned, "تذكرة وحدة", "تذكرتين", "تذاكر", "تذكرة")
+            alerts.append(
+                (f"{person['name']}: {number} رجعت خلال {ALERT_DAYS} أيام، لأن تغيير القسم كان غلط.",
+                 returned >= SERIOUS_RETURNS)
+            )
+        if passed_on >= MANY_TRANSFERS:
+            number = views.counted(passed_on, "تذكرة وحدة", "تذكرتين", "تذاكر", "تذكرة")
+            alerts.append(
+                (f"{person['name']}: {number} تحولت للزملاء خلال {ALERT_DAYS} أيام بسبب الضغط. راجع توزيع الأقسام.", True)
+            )
+    for name in REPLIES:
+        if not any(person["available"] and name in person["departments"] for person in employees):
+            alerts.append((f"قسم {name}: ما فيه موظف متاح يعرفه، وتذاكره تروح لأي موظف متاح.", True))
+        sorted_here = [each for each in everything if each["predicted"] == name and each["replied_at"]]
+        wrong = sum(each["category"] not in (name, UNSURE) for each in sorted_here)
+        if len(sorted_here) >= ENOUGH_TICKETS and wrong / len(sorted_here) >= WRONG_SHARE:
+            alerts.append(
+                (f"الذكاء الاصطناعي غلط في {wrong / len(sorted_here):.0%} من التذاكر اللي صنّفها {name}.", False)
+            )
+    return sorted(alerts, key=lambda alert: not alert[1])
 
 
 def time_measure(name, hours, before):
@@ -128,7 +201,7 @@ def share_measure(name, share, before):
     return views.measure(name, value, change, better=bool(change) and share > before)
 
 
-def team_load(chosen, period, category):
+def team_load(chosen, period, category, moves):
     start = time_text(now() - PERIODS[period])
     employees = [person for person in team.list_team(get_db()) if person["role"] == team.EMPLOYEE]
     theirs = {
@@ -155,6 +228,7 @@ def team_load(chosen, period, category):
                 )
             ),
             max(still_open.values()),
+            count_moves(moves, person["id"], start),
         )
         if covered_button(html, f"اعرض تذاكر {person['name']}", f"person_{person['id']}"):
             go_to_inbox(OPEN, category=category, employee=person["name"])
@@ -190,18 +264,25 @@ def team_page():
                 employee_card(db, person)
     with rules:
         with st.container(border=True, key="targets"):
-            st.subheader("مهلة الرد على العميل", anchor=False)
+            st.subheader("المهل", anchor=False)
             saved = tickets.get_targets(db)
             for priority in PRIORITIES:
                 key = f"target-{priority}-{saved[priority]}"
                 choices = sorted({*WAITING_TIMES, saved[priority]})
                 st.selectbox(
-                    f"أولوية {priority}", choices, choices.index(saved[priority]), key=key,
+                    f"الرد على العميل، أولوية {priority}", choices, choices.index(saved[priority]), key=key,
                     format_func=lambda hours: WAITING_TIMES.get(hours) or views.duration(hours),
                     on_change=lambda priority=priority, key=key: tickets.set_target(
                         db, priority, st.session_state[key]
                     ),
                 )
+            wait = tickets.get_transfer_wait(db)
+            waits = sorted({*TRANSFER_WAITS, wait})
+            st.selectbox(
+                "التحويل بسبب الضغط يتفتح بعد", waits, waits.index(wait), key=f"wait-{wait}",
+                format_func=lambda minutes: TRANSFER_WAITS.get(minutes) or views.duration(minutes / 60),
+                on_change=lambda: tickets.set_transfer_wait(db, st.session_state[f"wait-{wait}"]),
+            )
         add_person_form(db)
 
 
@@ -224,13 +305,22 @@ def employee_card(db, person):
             placeholder="اختر قسم أو أكثر",
             on_change=lambda: team.set_departments(db, number, st.session_state[departments_key]),
         )
+        if not person["is_demo"] and not current_person()["is_demo"]:
+            with st.popover("كلمة مرور جديدة لهذا الموظف"), st.form(f"reset-{number}", border=False, clear_on_submit=True):
+                password = st.text_input("كلمة المرور الجديدة", type="password", autocomplete="new-password")
+                if st.form_submit_button("احفظها", type="primary"):
+                    if len(password) < team.SHORTEST_PASSWORD:
+                        st.error("اكتب 8 أحرف أو أكثر.")
+                    else:
+                        team.set_password(db, number, password)
+                        st.success("تغيرت، وتشتغل من الآن.")
 
 
 def add_person_form(db):
     with st.container(border=True, key="new_person"):
         st.subheader("أضف عضو للفريق", anchor=False)
         if current_person()["is_demo"]:
-            st.html('<p class="note">إضافة الحسابات مقفلة في الحساب التجريبي.</p>')
+            st.html('<p class="note">تشتغل بحساب المشرف الحقيقي. مقفلة هنا عشان ما يضيف الزوار أسماء.</p>')
             return
         with st.form("new_person", border=False, clear_on_submit=True):
             name = st.text_input("الاسم", max_chars=40)
@@ -240,7 +330,7 @@ def add_person_form(db):
             departments = st.multiselect("الأقسام", list(REPLIES), placeholder="اختر قسم أو أكثر")
             if not st.form_submit_button("أضف العضو", type="primary"):
                 return
-        if not name.strip() or not username.strip() or len(password) < 8:
+        if not name.strip() or not username.strip() or len(password) < team.SHORTEST_PASSWORD:
             st.warning("اكتب الاسم واسم المستخدم، وكلمة مرور من 8 أحرف أو أكثر.")
             return
         try:

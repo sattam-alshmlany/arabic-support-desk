@@ -1,5 +1,6 @@
 """Pages for the support team: signing in, and the inbox."""
 from datetime import timedelta
+from html import escape
 
 import streamlit as st
 
@@ -61,24 +62,75 @@ def demo_accounts():
     people = [person for person in team.list_team(get_db()) if person["is_demo"]]
     with st.container(border=True, key="demo_accounts"):
         st.subheader("جرّب النظام بحساب تجريبي", anchor=False)
-        for role, text in ((team.SUPERVISOR, "ادخل كمشرف"), (team.EMPLOYEE, "ادخل كموظف")):
-            person = next(person for person in people if person["role"] == role)
-            if st.button(f"{text} ({person['name']})", width="stretch", type="primary"):
-                sign_in(person)
-                st.rerun()
+        for role, label in ((team.SUPERVISOR, "ادخل كمشرف"), (team.EMPLOYEE, "أو كأحد الموظفين")):
+            st.html(f'<p class="note">{label}</p>')
+            with st.container(horizontal=True, gap="small"):
+                for person in people:
+                    if person["role"] == role and st.button(
+                        person["name"], type="primary" if role == team.SUPERVISOR else "secondary", width="stretch"
+                    ):
+                        sign_in(person)
+                        st.rerun()
 
 
-def check(username, password):
+def right_password(username, password, wrong_message):
+    """The person, or None after saying what is wrong."""
     tries = [time for time in failed_tries().get(username, []) if time > now() - timedelta(minutes=5)]
     if len(tries) >= MAX_TRIES:
         st.error("محاولات كثيرة. جرّب بعد 5 دقائق.")
-        return
+        return None
     person = team.check_password(get_db(), username, password)
+    if person is None:
+        failed_tries()[username] = [*tries, now()]
+        st.error(wrong_message)
+    return person
+
+
+def check(username, password):
+    person = right_password(username, password, "اسم المستخدم أو كلمة المرور غلط.")
     if person:
         sign_in(person)
         st.rerun()
-    failed_tries()[username] = [*tries, now()]
-    st.error("اسم المستخدم أو كلمة المرور غلط.")
+
+
+# ---------- The person's own account ----------
+
+
+def account_page():
+    person, db = current_person(), get_db()
+    st.title("حسابي", anchor=False)
+    details, password = st.columns(2, gap="large")
+    with details.container(border=True, key="account_details"):
+        st.subheader("بياناتي", anchor=False)
+        st.html(f'<p class="note">اسم المستخدم: <b class="code">{escape(person["username"])}</b></p>')
+        with st.form("name", border=False):
+            name = st.text_input("الاسم اللي يظهر للفريق والعملاء", person["name"], max_chars=40)
+            if st.form_submit_button("احفظ الاسم") and name.strip():
+                team.set_name(db, person["id"], name.strip())
+                st.session_state.account_saved = "انحفظ الاسم."
+                st.rerun()
+    with password.container(border=True, key="account_password"):
+        st.subheader("تغيير كلمة المرور", anchor=False)
+        with st.form("password", border=False, clear_on_submit=True):
+            old = st.text_input("كلمة المرور الحالية", type="password", autocomplete="current-password")
+            new = st.text_input("كلمة المرور الجديدة (8 أحرف أو أكثر)", type="password", autocomplete="new-password")
+            again = st.text_input("اكتب الجديدة مرة ثانية", type="password", autocomplete="new-password")
+            sent = st.form_submit_button("غيّر كلمة المرور", type="primary")
+        if sent:
+            change_password(person, old, new, again)
+    if message := st.session_state.pop("account_saved", None):
+        st.success(message, icon=":material/check_circle:")
+
+
+def change_password(person, old, new, again):
+    if len(new) < team.SHORTEST_PASSWORD:
+        st.error("كلمة المرور الجديدة قصيرة. اكتب 8 أحرف أو أكثر.")
+    elif new != again:
+        st.error("الكلمتان الجديدتان مو متطابقتين. اكتبهم مرة ثانية.")
+    elif right_password(person["username"], old, "كلمة المرور الحالية غلط."):
+        team.set_password(get_db(), person["id"], new, keep_token=st.session_state.token)
+        st.session_state.account_saved = "تغيرت كلمة المرور. القديمة ما عادت تشتغل، وانقفل حسابك من الأجهزة الثانية."
+        st.rerun()
 
 
 # ---------- Inbox ----------
@@ -108,6 +160,7 @@ def inbox_page():
         ticket_list()
     with thread.container(key="thread"):
         messages(ticket["id"])
+        confirm_department(ticket, person)
         reply_box(ticket, person)
     with details:
         ticket_details(ticket, person)
@@ -179,7 +232,26 @@ def ticket_list():
             row = views.ticket_row(ticket, number == st.session_state.get("opened"), is_supervisor)
             if covered_button(row, f"افتح تذكرة {number}", f"row_{number}"):
                 st.session_state.opened = number
+                st.session_state.pop("saved", None)
                 st.rerun()
+
+
+def confirm_department(ticket, person):
+    """Shown to an employee who got the ticket because a colleague changed its department."""
+    move, _ = tickets.ticket_moves(get_db(), ticket["id"])
+    if move is None or person["id"] != ticket["assignee"]:
+        return
+    names = {each["id"]: each["name"] for each in team.list_team(get_db())}
+    with st.container(border=True, key="confirm_department"):
+        st.html(
+            f'<p class="typed">وصلتك من <b>{escape(names[move["from_employee"]])}</b> بعد تغيير القسم'
+            f" من <b>{move['old_category']}</b> إلى <b>{move['new_category']}</b>."
+            " إذا كان القسم الأول هو الصحيح، رجّعها.</p>"
+        )
+        if st.button("القسم كان صحيح، رجّعها", icon=":material/undo:", width="stretch"):
+            tickets.return_ticket(get_db(), ticket["id"], person["id"])
+            st.toast(f"رجعت التذكرة {ticket['id']} إلى {names[move['from_employee']]}.")
+            st.rerun()
 
 
 def reply_box(ticket, person):
@@ -213,26 +285,34 @@ def reply_box(ticket, person):
 def ticket_details(ticket, person):
     db, number = get_db(), ticket["id"]
     st.html(views.model_guess(ticket))
-    st.html('<p class="note">التصنيف غلط؟ غيّر القسم، وينحفظ على طول.</p>')
+    _, refused = tickets.ticket_moves(db, number)
+    is_supervisor = person["role"] == team.SUPERVISOR
+    locked = refused and not is_supervisor
+    if locked:
+        st.html('<p class="note">زميلك أكد إن القسم صحيح. لو تشوفه غلط، المشرف يقدر يغيّره.</p>')
+    else:
+        st.html('<p class="note">التصنيف غلط؟ غيّر القسم، وتنتقل للمختص على طول.</p>')
 
     # The ticket's value is part of each key, so the box follows a change made elsewhere.
-    def box(label, options, value, save, show=str):
+    def box(label, options, value, save, disabled=False):
         key = f"{label}-{number}-{value}"
 
         def change():
             st.session_state.saved = (number, save(st.session_state[key]) or f"انحفظ التغيير: {label}")
 
-        st.selectbox(label, options, options.index(value), key=key, format_func=show, on_change=change)
+        st.selectbox(label, options, options.index(value), key=key, on_change=change, disabled=disabled)
 
     def save_category(category):
-        tickets.set_category(db, number, category)
+        tickets.set_category(db, number, category, person["id"])
         after = next(each for each in tickets.list_tickets(db) if each["id"] == number)
         if after["assignee"] != ticket["assignee"]:
             message = f"انحفظ القسم، وانتقلت التذكرة إلى {after['employee']}"
             st.toast(message)  # The ticket may leave this person's list, so say it here too.
             return message
 
-    box("القسم", CATEGORIES, ticket["category"], save_category)
+    # A person cannot move a ticket to "not sorted", only out of it.
+    categories = [each for each in CATEGORIES if each != UNSURE or ticket["category"] == UNSURE]
+    box("القسم", categories, ticket["category"], save_category, disabled=locked)
     box("الأولوية", PRIORITIES, ticket["priority"], lambda value: tickets.set_priority(db, number, value))
     box("الحالة", tickets.STATUSES, ticket["status"], lambda value: tickets.set_status(db, number, value))
     transfer_box(ticket, person)
@@ -242,6 +322,13 @@ def ticket_details(ticket, person):
 
 
 def transfer_box(ticket, person):
+    """An employee can pass a ticket on because of the workload only after keeping it for a while."""
+    opens = tickets.transfer_opens_at(ticket, tickets.get_transfer_wait(get_db()))
+    if ticket["status"] == tickets.SOLVED:
+        return
+    if person["role"] != team.SUPERVISOR and opens > now():
+        countdown(opens)
+        return
     db, number = get_db(), ticket["id"]
     colleagues = {
         each["id"]: each
@@ -261,14 +348,23 @@ def transfer_box(ticket, person):
             return
         with st.form(f"transfer-{number}-{ticket['assignee']}", border=False):
             colleague = st.selectbox("الزميل", choices, format_func=describe)
-            note = st.text_area("سبب التحويل (ما يشوفه العميل)", max_chars=300, height=90)
+            reason = st.text_area("سبب التحويل (يشوفه الفريق والمشرف، مو العميل)", max_chars=300, height=90)
             sent = st.form_submit_button("حوّل التذكرة", type="primary", width="stretch")
-        if sent and not note.strip():
+        if sent and not reason.strip():
             st.warning("اكتب السبب، عشان زميلك يعرف وش المطلوب.")
         elif sent:
             name = colleagues[colleague]["name"]
-            text = f"تحولت إلى {name}: {note.strip()}"
-            tickets.transfer(db, number, colleague, text, person["name"])
+            is_supervisor = person["role"] == team.SUPERVISOR
+            tickets.transfer(db, number, colleague, reason.strip(), person["id"], is_supervisor)
             st.session_state.saved = (number, f"انتقلت التذكرة إلى {name}")
             st.toast(f"انتقلت التذكرة {number} إلى {name}.")
             st.rerun()
+
+
+@st.fragment(run_every="5s")
+def countdown(opens):
+    seconds = (opens - now()).total_seconds()
+    if seconds <= 0:
+        st.rerun()
+    st.button("حوّل التذكرة لزميل", icon=":material/lock_clock:", disabled=True, width="stretch")
+    st.html(f'<p class="note">التحويل بسبب الضغط يتفتح بعد {views.duration(seconds / 3600)}.</p>')

@@ -10,12 +10,13 @@ To see the team's side, open "دخول فريق الدعم" and choose the demo 
 
 **Customer:** one page. Opens a ticket, gets a number and a code, talks to the employee, and closes or reopens the ticket.
 
-**Employee:** sees only their own tickets, the next answer due first, with a suggested reply to edit. Can transfer a ticket to a colleague with a note the customer does not see.
+**Employee:** sees only their own tickets, the next answer due first, with a suggested reply to edit. Can correct the department, or pass a ticket to a colleague after keeping it for a few minutes.
 
 **Supervisor:** sees everything.
 - A dashboard for the last hour, day, week or month. Click a number to open the tickets behind it.
 - The load on each employee, how the times compare with the period before, and how often employees had to correct the model.
-- Controls: who is available, which departments they know, and how long each priority may wait.
+- Controls: who is available, which departments they know, how long each priority may wait, and when a ticket may be passed on.
+- Automatic alerts and a log of every change of department or employee, with the reason.
 
 ## How a ticket finds its employee
 
@@ -26,6 +27,10 @@ To see the team's side, open "دخول فريق الدعم" and choose the demo 
 5. The time to answer starts when the ticket opens, and again each time the customer writes back.
 
 In 5-fold cross-validation, the model is right on 83% of 200 example sentences (average of 10 runs). Simple keyword rules get 63%.
+
+## Keeping it fair
+
+An employee could change the department only to get rid of a ticket. So the colleague who receives it can say the department was right. The ticket goes back, the employee cannot change it again, and the supervisor gets an alert. The alerts are fixed rules, not AI.
 
 ## Limits
 
@@ -46,7 +51,7 @@ Settings, as environment variables or Streamlit secrets:
 |---|---|
 | `DATABASE_URL` | A PostgreSQL link or a file path. Without it, tickets are saved in a temporary file |
 | `DEMO` | Set to `no` to start without the made-up team and tickets |
-| `ADMIN_PASSWORD` | Creates the first supervisor account, with the username `admin` |
+| `ADMIN_PASSWORD` | The first password of the supervisor account `admin`. Change it in the app, and this one stops working |
 
 To run the tests, install `pytest` and run `python -m pytest`. They use SQLite. Set `TEST_POSTGRES` to the link of an empty PostgreSQL database to run them there too: they delete its tables.
 
@@ -57,7 +62,7 @@ To run the tests, install `pytest` and run `python -m pytest`. They use SQLite. 
 | `app.py` | The frame around the pages, and who may open each one |
 | `customer.py`, `staff.py`, `supervisor.py` | The pages |
 | `views.py`, `style.css` | The design |
-| `tickets.py` | Assigning, answering, deadlines and numbers |
+| `tickets.py` | Assigning, moving and answering tickets, deadlines and numbers |
 | `team.py` | Accounts, signing in and availability |
 | `database.py`, `shared.py` | The database connection, and what all pages share |
 | `triage.py`, `classifier.py`, `evaluate.py` | Department and priority, the model, and its accuracy |

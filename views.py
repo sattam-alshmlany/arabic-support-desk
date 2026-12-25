@@ -180,12 +180,41 @@ def departments_chart(counts):
     return f'<div class="panel"><h2>وش يطلبون العملاء؟</h2>{body}</div>'
 
 
-def workload(name, departments, available, open_count, late_count, solved_count, reply_time, top):
+MOVES = {
+    "correction": "تغيير القسم",
+    "return": "رجعت، القسم كان صحيح",
+    "workload": "تحويل بسبب الضغط",
+    "supervisor": "تحويل من المشرف",
+}
+
+
+def alert(text, serious=False):
+    return f'<p class="alert {"serious" if serious else ""}">{escape(text)}</p>'
+
+
+def move_row(move):
+    if move["from_employee"] == move["to_employee"]:
+        path = f"عند {escape(move['to_name'] or 'بدون موظف')}"
+    else:
+        path = f"من {escape(move['from_name'] or 'بدون موظف')} إلى {escape(move['to_name'] or 'بدون موظف')}"
+    if move["old_category"] != move["new_category"]:
+        why = f"من {move['old_category']} إلى {move['new_category']}"
+    else:
+        why = escape(move["reason"] or "")
+    return (
+        f'<div class="move {move["kind"]}"><b>{move["ticket_id"]}</b><strong>{MOVES[move["kind"]]}</strong>'
+        f"<span>{path}</span><span>{why}</span><small>{escape(move['actor_name'])}، {time_ago(move['created_at'])}</small></div>"
+    )
+
+
+def workload(name, departments, available, open_count, late_count, solved_count, reply_time, top, moves):
     chips = "".join(f'<i class="paper-{PAPER[each]}">{each}</i>' for each in departments)
     late = f'<em class="time late">{late_count} متأخرة</em>' if late_count else ""
     away = "" if available else '<em class="time">غير متاح</em>'
     return (
         f'<div class="load"><div><strong>{escape(name)}</strong>{away}{late}</div><div class="chips">{chips}</div>'
         f'<div class="bar"><i style="width:{100 * open_count / max(top, 1):.0f}%"></i></div>'
-        f"<p><span>مفتوحة {open_count}</span><span>حل {solved_count}</span><span>أول رد: {reply_time}</span></p></div>"
+        f"<p><span>مفتوحة {open_count}</span><span>حل {solved_count}</span><span>أول رد: {reply_time}</span></p>"
+        f"<p><span>تغيير قسم {moves['correction']}</span><span>راجعة {moves['return']}</span>"
+        f"<span>تحويل {moves['workload']}</span></p></div>"
     )

@@ -28,10 +28,17 @@ def main():
         "dashboard": st.Page(supervisor.dashboard_page, title="لوحة التحكم", url_path="dashboard"),
         "inbox": st.Page(staff.inbox_page, title="التذاكر", url_path="inbox"),
         "team": st.Page(supervisor.team_page, title="الفريق", url_path="team"),
+        "account": st.Page(staff.account_page, title="حسابي", url_path="account"),
     }
     st.session_state.pages = pages
     page = st.navigation(list(pages.values()), position="hidden")
     allowed = ALLOWED[person["role"] if person else None]
+    if person and st.session_state.pop("just_signed_in", False):
+        st.switch_page(pages[allowed[0]])
+    if person and person["is_demo"]:
+        allowed = [*allowed, "sign_in"]  # to try another account
+    elif person:
+        allowed = [*allowed, "account"]
     current = next(name for name, each in pages.items() if each == page)
     if current != "customer" and not browser_answered:
         return
@@ -70,6 +77,11 @@ def staff_bar(pages, current, person):
             with st.container(key=f"{'current' if name == current else 'link'}_{name}", width="content"):
                 st.page_link(pages[name], width="content")
         st.html(f'<p class="who">{escape(person["name"])}، {team.ROLES[person["role"]]}</p>', width="content")
+        if person["is_demo"] and current != "sign_in":
+            st.page_link(pages["sign_in"], label="بدّل الحساب", width="content")
+        if not person["is_demo"]:
+            with st.container(key=f"{'current' if current == 'account' else 'link'}_account", width="content"):
+                st.page_link(pages["account"], width="content")
         if st.button("خروج"):
             sign_out()
             st.switch_page(pages["customer"])

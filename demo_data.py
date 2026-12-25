@@ -8,7 +8,10 @@ from datetime import datetime, timedelta
 import team
 from database import now, time_text
 from replies import REPLIES
-from tickets import DEFAULT_TARGETS, NEW, SOLVED, WORKING, assign, choose_employee, open_ticket, share_out
+from tickets import (
+    DEFAULT_TARGETS, DEFAULT_TRANSFER_WAIT, NEW, SOLVED, WORKING, WORKLOAD, assign, choose_employee, correct,
+    hand_over, open_ticket, save_setting, send_back, share_out,
+)
 from triage import choose_category, choose_priority
 
 # username, name, role, departments
@@ -21,8 +24,7 @@ TEAM = [
 ]
 
 HOUR, DAY = 60, 24 * 60
-# customer, message, minutes ago, minutes until the reply, minutes until solved, a later customer message,
-# and the right department if an employee corrected the model
+# customer, message, minutes ago, minutes until the reply, minutes until solved, a later customer message
 TICKETS = [
     ("نورة", "الموقع يقول كلمة السر غلط وأنا متأكد منها", 27 * DAY, 45, 3 * HOUR, None),
     ("فهد", "متى ينزل راتب الشهر هذا", 24 * DAY, 130, 5 * HOUR, None),
@@ -48,8 +50,7 @@ TICKETS = [
     ("غادة", "عقدي فيه مسمى وظيفي غلط", 26 * HOUR, 75, 9 * HOUR, None),
     ("مشعل", "كم تكلفة الخدمة عندكم", 21 * HOUR, 30, 70, None),
     ("العنود", "انحسب علي غياب وأنا كنت مداومة", 17 * HOUR, 65, None, "أرفقت لكم صورة الحضور، متى يتعدل؟"),
-    # The model really gets this one wrong, and an employee corrects it.
-    ("سعد", "رقم الآيبان غلط في حسابي", 12 * HOUR, 28, 5 * HOUR, None, "الرواتب"),
+    ("سعد", "رقم الآيبان غلط في حسابي", 12 * HOUR, 28, 5 * HOUR, None),
     ("بدر", "أبغى نسخة العقد بالإنجليزي", 9 * HOUR, 50, None, None),
     ("وعد", "الراتب نزل ناقص هذا الشهر", 7 * HOUR, 40, 3 * HOUR, None),
     ("حمد", "أبي أشتكي على موظف الاستقبال", 5 * HOUR, 35, None, None),
@@ -63,6 +64,13 @@ TICKETS = [
     ("هيثم", "الصفحة تعلق إذا فتحتها من الجوال", 8, None, None, None),
 ]
 
+# What employees did with some of these tickets, by the customer's name.
+CORRECTED = {"سعد": "الرواتب"}  # the model really gets this one wrong
+RETURNED = {"غادة"}  # changed by mistake to a department the employee does not know, and sent back
+PASSED_ON = {"مشعل": "عندي تذاكر دخول عاجلة"}
+# Change this when the made-up tickets change, so an open site gets the new ones.
+VERSION = 2
+
 
 def prepare(db, model):
     """Add what is missing, and start the made-up tickets again if the last start is a day old."""
@@ -73,9 +81,12 @@ def prepare(db, model):
             team.add_person(db, username, name, role, departments, share=False)
     with db.transaction() as run:
         newest = run("SELECT MAX(created_at) AS at FROM tickets WHERE demo IS NOT NULL").fetchone()["at"]
-        if newest and datetime.fromisoformat(newest) > now() - timedelta(days=1):
+        version = run("SELECT value FROM settings WHERE name = 'demo_version'").fetchone()
+        current = version is not None and version["value"] == VERSION
+        if current and newest and datetime.fromisoformat(newest) > now() - timedelta(days=1):
             return
         _reset(run, model)
+        save_setting(run, "demo_version", VERSION)
     share_out(db)
 
 
@@ -88,36 +99,36 @@ def _reset(run, model):
     for priority, hours in DEFAULT_TARGETS.items():
         run("DELETE FROM targets WHERE priority = %s", (priority,))
         run("INSERT INTO targets (priority, hours) VALUES (%s,%s)", (priority, hours))
+    save_setting(run, "transfer_wait", DEFAULT_TRANSFER_WAIT)
     run("UPDATE tickets SET assignee = NULL WHERE demo IS NOT NULL")
     for number, ticket in enumerate(TICKETS):
         _write(run, model, number, *ticket)
 
 
-def _write(run, model, number, customer, message, ago, reply_after, solve_after, later_message, corrected=None):
+def _write(run, model, number, customer, message, ago, reply_after, solve_after, later_message):
     opened = now() - timedelta(minutes=ago)
-    predicted, confidence = choose_category(model, message)
-    category = corrected or predicted
+    category, confidence = choose_category(model, message)
     priority = choose_priority(message, category)
     row = run(
         "SELECT id FROM tickets WHERE demo = %s OR (demo IS NULL AND customer = %s AND message = %s)",
         (number, customer, message),
     ).fetchone()
     if row is None:
-        code = open_ticket(run, customer, message, predicted, confidence, priority, opened)
+        code = open_ticket(run, customer, message, category, confidence, priority, opened)
         row = run("SELECT id FROM tickets WHERE code = %s", (code,)).fetchone()
     assign(run, row["id"], None)
-    employee = choose_employee(run, category)
     run("DELETE FROM replies WHERE ticket_id = %s", (row["id"],))
-    status = SOLVED if solve_after else WORKING if reply_after else NEW
+    run("DELETE FROM moves WHERE ticket_id = %s", (row["id"],))
     run(
         "UPDATE tickets SET demo = %s, message = %s, predicted = %s, confidence = %s, category = %s,"
-        " priority = %s, status = %s, created_at = %s, solved_at = %s WHERE id = %s",
+        " priority = %s, status = %s, created_at = %s, solved_at = NULL WHERE id = %s",
         (
-            number, message, predicted, confidence, category, priority, status, time_text(opened),
-            time_text(opened + timedelta(minutes=solve_after)) if solve_after else None, row["id"],
+            number, message, category, confidence, category, priority, NEW, time_text(opened), row["id"],
         ),
     )
-    assign(run, row["id"], employee)
+    assign(run, row["id"], choose_employee(run, category), opened)
+    employee = _move(run, row["id"], customer, opened)
+    category = run("SELECT category FROM tickets WHERE id = %s", (row["id"],)).fetchone()["category"]
     if reply_after:
         name = run("SELECT name FROM users WHERE id = %s", (employee,)).fetchone()
         run(
@@ -125,8 +136,34 @@ def _write(run, model, number, customer, message, ago, reply_after, solve_after,
             (row["id"], REPLIES.get(category, REPLIES["استفسار عام"]), name and name["name"],
              time_text(opened + timedelta(minutes=reply_after))),
         )
+    if reply_after:
+        solved_at = time_text(opened + timedelta(minutes=solve_after)) if solve_after else None
+        status = SOLVED if solve_after else WORKING
+        run("UPDATE tickets SET status = %s, solved_at = %s WHERE id = %s", (status, solved_at, row["id"]))
     if later_message:
         run(
             "INSERT INTO replies (ticket_id, text, from_customer, created_at) VALUES (%s,%s,1,%s)",
             (row["id"], later_message, time_text(now() - timedelta(minutes=95))),
         )
+
+
+def _move(run, ticket_id, customer, opened):
+    """Repeat what the employees did with this ticket, and return who has it in the end."""
+
+    def holder():
+        return run("SELECT assignee FROM tickets WHERE id = %s", (ticket_id,)).fetchone()["assignee"]
+
+    first = holder()
+    if customer in CORRECTED:
+        correct(run, ticket_id, CORRECTED[customer], first, opened + timedelta(minutes=5))
+    if customer in RETURNED:
+        known = run("SELECT departments FROM users WHERE id = %s", (first,)).fetchone()["departments"]
+        wrong = next(name for name in REPLIES if name not in known.split("|"))
+        correct(run, ticket_id, wrong, first, opened + timedelta(minutes=5))
+        send_back(run, ticket_id, holder(), opened + timedelta(minutes=12))
+    if customer in PASSED_ON:
+        colleague = choose_employee(
+            run, run("SELECT category FROM tickets WHERE id = %s", (ticket_id,)).fetchone()["category"], first
+        )
+        hand_over(run, ticket_id, colleague, PASSED_ON[customer], first, WORKLOAD, opened + timedelta(minutes=8))
+    return holder()

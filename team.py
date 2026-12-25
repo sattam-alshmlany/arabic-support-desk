@@ -10,6 +10,7 @@ from tickets import share_out
 EMPLOYEE, SUPERVISOR = "employee", "supervisor"
 ROLES = {EMPLOYEE: "موظف", SUPERVISOR: "مشرف"}
 SIGN_IN_LASTS = timedelta(days=7)
+SHORTEST_PASSWORD = 8
 
 
 def hash_password(password, salt=None):
@@ -37,6 +38,31 @@ def add_person(db, username, name, role, departments=(), password=None, share=Tr
         )
     if share:
         share_out(db)
+
+
+def prepare_admin(db, password):
+    """Create the account, or give it a password again if the saved one was emptied in the database."""
+    with db.transaction() as run:
+        row = run("SELECT id, password FROM users WHERE username = 'admin'").fetchone()
+    if row is None:
+        add_person(db, "admin", "المشرف", SUPERVISOR, password=password)
+    elif row["password"] == "":
+        set_password(db, row["id"], password)
+
+
+def set_password(db, person_id, password, keep_token=None):
+    """Works from the next sign-in, and signs the person out everywhere except `keep_token`."""
+    with db.transaction() as run:
+        run("UPDATE users SET password = %s WHERE id = %s", (hash_password(password), person_id))
+        run(
+            "DELETE FROM sessions WHERE user_id = %s AND token != %s",
+            (person_id, _hash_token(keep_token) if keep_token else ""),
+        )
+
+
+def set_name(db, person_id, name):
+    with db.transaction() as run:
+        run("UPDATE users SET name = %s WHERE id = %s", (name, person_id))
 
 
 def list_team(db):
