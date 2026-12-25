@@ -2,7 +2,8 @@
 from datetime import datetime
 from html import escape
 
-from database import SOLVED, STATUSES, now
+from database import now
+from tickets import SOLVED, STATUSES
 from triage import UNSURE
 
 PAPER = {
@@ -45,22 +46,34 @@ def duration(hours):
     return counted(round(hours), "ساعة", "ساعتين", "ساعات", "ساعة")
 
 
-def printed_ticket(ticket, printing=False):
+def deadline(ticket):
+    """What the employee needs to know about time, and whether it is late."""
+    if ticket["status"] == SOLVED:
+        return "محلولة", ""
+    if ticket["due"] is None:
+        return "بانتظار العميل", ""
+    minutes = int((ticket["due"] - now()).total_seconds() // 60)
+    if minutes < 0:
+        return "متأخرة " + duration(-minutes / 60), "late"
+    return "باقي للرد " + duration(minutes / 60), "soon" if minutes < 60 else ""
+
+
+def printed_ticket(ticket, hours=None, printing=False):
     if ticket is None:
         body = (
             '<div class="ticket blank"><div class="number"><span>رقمك</span><b>؟</b></div>'
             '<div><div class="where">تذكرتك تنطبع هنا</div>'
-            "<p>فيها رقمها، والقسم اللي راحت له، ورمز تتابعها فيه.</p></div></div>"
+            "<p>فيها رقمها، والقسم اللي راحت له، ومتى يوصلك الرد.</p></div></div>"
         )
     else:
         where = "موظف يحدد القسم" if ticket["category"] == UNSURE else ticket["category"]
+        promise = f"<dt>نرد خلال</dt><dd>{duration(hours)}</dd>" if ticket["due"] else ""
         body = (
             f'<div class="ticket {paper(ticket)}">'
             f'<div class="number"><span>رقمك</span><b>{ticket["id"]}</b></div>'
             f'<div><div class="where">{where}</div><dl>'
             f"<dt>رمز المتابعة</dt><dd>{ticket['code']}</dd>"
-            f"<dt>الأولوية</dt><dd>{ticket['priority']}</dd>"
-            f"<dt>الحالة</dt><dd>{ticket['status']}</dd></dl></div></div>"
+            f"<dt>الحالة</dt><dd>{ticket['status']}</dd>{promise}</dl></div></div>"
         )
     return f'<div class="printer{" printing" if printing else ""}"><div>{body}</div></div>'
 
@@ -75,35 +88,40 @@ def steps(status):
 
 
 def conversation(ticket, replies):
-    def bubble(side, text, time):
+    def bubble(from_customer, text, name, time):
         return (
-            f'<div class="bubble {side}"><p class="typed">{escape(text)}</p>'
-            f"<small>{time_ago(time)}</small></div>"
+            f'<div class="bubble {"customer" if from_customer else "staff"}">'
+            f'<p class="typed">{escape(text)}</p><small>{escape(name)}، {time_ago(time)}</small></div>'
         )
 
-    bubbles = [bubble("customer", ticket["message"], ticket["created_at"])]
-    bubbles += [bubble("staff", reply["text"], reply["created_at"]) for reply in replies]
+    bubbles = [bubble(True, ticket["message"], ticket["customer"], ticket["created_at"])]
+    for reply in replies:
+        name = ticket["customer"] if reply["from_customer"] else reply["author"] or "فريق الدعم"
+        bubbles.append(bubble(reply["from_customer"], reply["text"], name, reply["created_at"]))
     return f'<div class="talk">{"".join(bubbles)}</div>'
 
 
-def ticket_row(ticket, is_open=False):
-    classes = " ".join(
-        ["row", paper(ticket), "open" if is_open else "", "solved" if ticket["status"] == SOLVED else ""]
-    )
-    high = ' <span class="high">أولوية عالية</span>' if ticket["priority"] == "عالية" else ""
+def ticket_row(ticket, is_open=False, show_employee=False):
+    time, kind = deadline(ticket)
+    classes = ["row", paper(ticket)]
+    classes += ["open"] * is_open + ["solved"] * (ticket["status"] == SOLVED)
+    high = '<span class="high">أولوية عالية</span>' if ticket["priority"] == "عالية" else ""
+    employee = f"<span>{escape(ticket['employee'] or 'بدون موظف')}</span>" if show_employee else ""
     return (
-        f'<div class="{classes}"><b>{ticket["id"]}</b><div>'
-        f"<p><strong>{escape(ticket['customer'])}</strong><span>{time_ago(ticket['created_at'])}</span></p>"
+        f'<div class="{" ".join(classes)}"><b>{ticket["id"]}</b><div>'
+        f"<p><strong>{escape(ticket['customer'])}</strong><span class=\"time {kind}\">{time}</span></p>"
         f'<span class="said">{escape(ticket["message"])}</span>'
-        f"<p><span>{ticket['status']}</span>{high}</p></div></div>"
+        f"<p><span>{time_ago(ticket['created_at'])}</span>{employee}{high}</p></div></div>"
     )
 
 
 def ticket_head(ticket):
+    time, kind = deadline(ticket)
+    employee = escape(ticket["employee"] or "بدون موظف")
     return (
         f'<div class="head {paper(ticket)}"><b>{ticket["id"]}</b><div>'
-        f"<strong>{escape(ticket['customer'])}</strong>"
-        f"<span>رمز المتابعة {ticket['code']}</span></div></div>"
+        f"<strong>{escape(ticket['customer'])}</strong><span>عند {employee}</span></div>"
+        f'<em class="time {kind}">{time}</em></div>'
     )
 
 
@@ -116,39 +134,52 @@ def model_guess(ticket):
     )
 
 
-def figures(values):
-    items = "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in values.items())
-    return f'<dl class="figures">{items}</dl>'
+def tile(name, value, kind=""):
+    return f'<div class="tile {kind}"><span>{name}</span><b>{value}</b></div>'
 
 
-def days_chart(days):
-    """days: (label, opened, solved) for each day."""
-    top = max(max(opened, solved) for _, opened, solved in days) or 1
+def measure(name, value, change, better):
+    """One average, and how it compares with the period before."""
+    note = f'<small class="{"good" if better else "bad"}">{change}</small>' if change else ""
+    return f'<div class="measure"><span>{name}</span><b>{value}</b>{note}</div>'
+
+
+def measures(items):
+    return f'<div class="measures">{"".join(items)}</div>'
+
+
+def period_chart(title, bars_data):
+    """bars_data: (label, opened, solved) for each part of the period."""
+    top = max(max(opened, solved) for _, opened, solved in bars_data) or 1
     bars = "".join(
         f'<div title="{label}: انفتحت {opened}، انحلّت {solved}"><span>'
         f'<i style="height:{100 * opened / top:.0f}%"></i><i style="height:{100 * solved / top:.0f}%"></i>'
         f"</span><small>{label}</small></div>"
-        for label, opened, solved in days
+        for label, opened, solved in bars_data
     )
     return (
-        f'<div class="panel"><h2>التذاكر في آخر {len(days)} يوم</h2><div class="days">{bars}</div>'
+        f'<div class="panel"><h2>{title}</h2><div class="days">{bars}</div>'
         '<p class="key"><span>انفتحت</span><span>انحلّت</span></p></div>'
     )
 
 
 def departments_chart(counts):
-    top = max(counts.values())
+    top = max(counts.values(), default=1)
     bars = "".join(
         f'<div class="paper-{PAPER[name]}"><span>{name}</span>'
         f'<b style="width:{100 * count / top:.0f}%">{count}</b></div>'
         for name, count in counts.items()
     )
-    return f'<div class="panel"><h2>التذاكر حسب القسم</h2><div class="rolls">{bars}</div></div>'
+    body = f'<div class="rolls">{bars}</div>' if counts else '<p class="note">ما انفتحت تذاكر في هذه المدة.</p>'
+    return f'<div class="panel"><h2>وش يطلبون العملاء؟</h2>{body}</div>'
 
 
-def waiting_list(tickets):
-    if tickets:
-        body = f'<div class="waiting">{"".join(ticket_row(ticket) for ticket in tickets)}</div>'
-    else:
-        body = '<p class="note">كل التذاكر انحلّت.</p>'
-    return f'<div class="panel"><h2>الأطول انتظاراً</h2>{body}</div>'
+def workload(name, departments, available, open_count, late_count, solved_count, reply_time, top):
+    chips = "".join(f'<i class="paper-{PAPER[each]}">{each}</i>' for each in departments)
+    late = f'<em class="time late">{late_count} متأخرة</em>' if late_count else ""
+    away = "" if available else '<em class="time">غير متاح</em>'
+    return (
+        f'<div class="load"><div><strong>{escape(name)}</strong>{away}{late}</div><div class="chips">{chips}</div>'
+        f'<div class="bar"><i style="width:{100 * open_count / max(top, 1):.0f}%"></i></div>'
+        f"<p><span>مفتوحة {open_count}</span><span>حل {solved_count}</span><span>أول رد: {reply_time}</span></p></div>"
+    )

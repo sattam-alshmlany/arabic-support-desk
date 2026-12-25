@@ -1,33 +1,37 @@
 # Wasl (وصل): Arabic support desk
 
-A support ticket system in Arabic. "Wasl" means both "receipt" and "arrived". It reads each new ticket, picks the department and priority, and suggests a reply for an employee to review.
+A support system that helps a team answer customers faster. Each ticket goes straight to an employee who knows the subject and has the least work, with a time to answer by. The supervisor sees where the delay is and can act on it.
 
 **Try it:** https://sattam-support-desk.streamlit.app
 
-## What it does
+To see the team's side, open "دخول فريق الدعم" and choose the demo supervisor or the demo employee.
 
-**Customer**
-- Opens a ticket and gets its number and a follow-up code.
-- Uses the code to follow the status. Replies appear without a refresh.
+## Who uses it
 
-**Employee**
-- Works from an inbox: new tickets arrive on their own, with search, filters and sorting.
-- Replies, closes tickets, and corrects the department or priority.
-- Checks a dashboard: unsolved tickets, high-priority tickets, average time to reply and solve, and the last 14 days.
+**Customer:** one page. Opens a ticket, gets a number and a code, talks to the employee, and closes or reopens the ticket.
 
-## How a ticket is sorted
+**Employee:** sees only their own tickets, the next answer due first, with a suggested reply to edit.
 
-1. A model (TF-IDF and logistic regression, scikit-learn) predicts the department.
-2. Below 45% confidence, the ticket is marked "غير مصنف" and a person decides.
-3. Fixed rules set the priority. Complaints and words such as "عاجل" or "اختراق" make it high.
+**Supervisor:** sees everything.
+- A dashboard for the last hour, day, week or month. Click a number to open the tickets behind it.
+- The load on each employee, and how the times compare with the period before.
+- Controls: who is available, which departments they know, how long each priority may wait, and moving a ticket by hand.
+
+## How a ticket finds its employee
+
+1. A model (TF-IDF and logistic regression, scikit-learn) predicts the department. Below 45% confidence it is marked "غير مصنف" and a person decides.
+2. Fixed rules set the priority. Complaints and words such as "عاجل" or "اختراق" make it high.
+3. The ticket goes to the available employee who knows that department and has the fewest open tickets. If they are equal, to the one who has received fewer so far.
+4. If the department is corrected, or the employee becomes unavailable, the ticket moves by the same rule.
+5. The time to answer starts when the ticket opens, and again each time the customer writes back.
 
 In 5-fold cross-validation, the model is right on 83% of 200 example sentences (average of 10 runs). Simple keyword rules get 63%.
 
 ## Limits
 
 - The example sentences and demo tickets are made up. Accuracy on real messages may be lower.
-- The online version is a shared demo: every visitor sees the same tickets.
-- There is no employee login, so it is not ready for real customers.
+- The time to answer counts every hour of the day, not only working hours.
+- The online version is a shared demo. Anyone can use the demo accounts, and the made-up tickets start again every day. Tickets opened by visitors stay.
 
 ## Run it
 
@@ -36,25 +40,27 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-By default the tickets are saved in a temporary file. To keep them, set `DATABASE_URL` to a PostgreSQL link or a file path. Set `DEMO=no` to start without the made-up tickets:
+Settings, as environment variables or Streamlit secrets:
 
-```bash
-DEMO=no DATABASE_URL=tickets.db streamlit run app.py
-```
+| Name | Meaning |
+|---|---|
+| `DATABASE_URL` | A PostgreSQL link or a file path. Without it, tickets are saved in a temporary file |
+| `DEMO` | Set to `no` to start without the made-up team and tickets |
+| `ADMIN_PASSWORD` | Creates the first supervisor account, with the username `admin` |
 
-To run the tests, install `pytest` and run `python -m pytest`. They use SQLite. Set `TEST_POSTGRES` to the link of an empty PostgreSQL database to run them there too: they delete its tickets.
+To run the tests, install `pytest` and run `python -m pytest`. They use SQLite. Set `TEST_POSTGRES` to the link of an empty PostgreSQL database to run them there too: they delete its tables.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `app.py` | Pages for the customer and the employee |
-| `views.py`, `style.css` | The design: tickets, conversation, charts and colours |
-| `database.py` | Saves and reads tickets (PostgreSQL online, SQLite on one computer) |
-| `triage.py` | Picks the department and priority |
-| `classifier.py` | The trained model and the keyword rules |
-| `evaluate.py` | Measures the accuracy |
-| `replies.py` | Suggested replies |
-| `demo_data.py` | Made-up tickets for the demo |
+| `app.py` | The frame around the pages, and who may open each one |
+| `customer.py`, `staff.py`, `supervisor.py` | The pages |
+| `views.py`, `style.css` | The design |
+| `tickets.py` | Assigning, answering, deadlines and numbers |
+| `team.py` | Accounts, signing in and availability |
+| `database.py`, `shared.py` | The database connection, and what all pages share |
+| `triage.py`, `classifier.py`, `evaluate.py` | Department and priority, the model, and its accuracy |
+| `replies.py`, `demo_data.py` | Suggested replies, and the made-up team and tickets |
 
 Built with the help of AI.
