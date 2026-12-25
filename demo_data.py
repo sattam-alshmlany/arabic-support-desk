@@ -29,12 +29,12 @@ TICKETS = [
 ]
 
 
-def fill(db, model):
+def fill(db, workspace, model):
     for number, (customer, message, days, hours) in enumerate(TICKETS):
         opened = now() - timedelta(days=days, minutes=20 + 7 * number)
         category, confidence = choose_category(model, message)
         priority = choose_priority(message, category)
-        code = add_ticket(db, customer, message, category, confidence, priority, opened)
+        code = add_ticket(db, workspace, customer, message, category, confidence, priority, opened)
         ticket_id = db.execute("SELECT id FROM tickets WHERE code = ?", (code,)).fetchone()["id"]
         if hours != 0:
             reply = REPLIES.get(category, REPLIES["استفسار عام"])

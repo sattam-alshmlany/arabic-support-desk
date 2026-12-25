@@ -1,4 +1,6 @@
 import os
+import secrets
+import tempfile
 
 import altair as alt
 import pandas as pd
@@ -10,6 +12,9 @@ from classifier import load_data, train
 from replies import REPLIES
 from triage import PRIORITIES, UNSURE, choose_category, choose_priority
 
+# Set TICKETS_DB to use the app for real. Without it, the app is a demo with made-up tickets.
+TICKETS_DB = os.environ.get("TICKETS_DB")
+DEMO_DB = os.path.join(tempfile.gettempdir(), "support_desk_demo.db")
 CATEGORIES = [*REPLIES, UNSURE]
 STYLE = """<style>
 .stMain, .stSidebar, .stTextArea textarea, .stTextInput input {direction: rtl; text-align: right;}
@@ -26,13 +31,22 @@ def get_model():
 
 
 def get_db():
-    """Set TICKETS_DB to keep tickets in a file. Without it, each visitor gets a private demo."""
-    path = os.environ.get("TICKETS_DB")
+    """Tickets are saved in a file, so they survive a page refresh."""
     if "db" not in st.session_state:
-        st.session_state.db = database.connect(path or ":memory:")
-        if not path:
-            demo_data.fill(st.session_state.db, get_model())
+        st.session_state.db = database.connect(TICKETS_DB or DEMO_DB)
     return st.session_state.db
+
+
+def get_workspace():
+    """In the demo, each visitor works on separate tickets. The address bar remembers which."""
+    if TICKETS_DB:
+        return "main"
+    if "workspace" not in st.session_state:
+        st.session_state.workspace = st.query_params.get("visitor") or secrets.token_urlsafe(8)
+        if not database.list_tickets(get_db(), st.session_state.workspace):
+            demo_data.fill(get_db(), st.session_state.workspace, get_model())
+    st.query_params["visitor"] = st.session_state.workspace
+    return st.session_state.workspace
 
 
 def show_time(text):
@@ -56,7 +70,8 @@ def new_ticket_page():
     category, confidence = choose_category(get_model(), message)
     priority = choose_priority(message, category)
     code = database.add_ticket(
-        get_db(), customer.strip(), message.strip(), category, confidence, priority
+        get_db(), get_workspace(), customer.strip(), message.strip(),
+        category, confidence, priority,
     )
     st.success("وصلتنا تذكرتك. احتفظ برمز المتابعة:")
     st.code(code, language=None)
@@ -97,7 +112,7 @@ def staff_page():
     categories = right.multiselect("القسم", CATEGORIES, placeholder="الكل")
     tickets = [
         ticket
-        for ticket in database.list_tickets(get_db())
+        for ticket in database.list_tickets(get_db(), get_workspace())
         if (not statuses or ticket["status"] in statuses)
         and (not categories or ticket["category"] in categories)
     ]
@@ -195,7 +210,7 @@ def bar_chart(counts, title):
 
 def dashboard_page():
     st.title("لوحة المتابعة", anchor=False)
-    numbers = database.statistics(get_db())
+    numbers = database.statistics(get_db(), get_workspace())
     if not numbers["total"]:
         st.info("ما فيه تذاكر إلى الآن.")
         return
@@ -206,7 +221,7 @@ def dashboard_page():
     boxes[2].metric("عاجلة غير محلولة", numbers["urgent"])
     boxes[3].metric("متوسط وقت الحل", "-" if hours is None else f"{hours:.1f} ساعة")
 
-    tickets = pd.DataFrame([dict(ticket) for ticket in database.list_tickets(get_db())])
+    tickets = pd.DataFrame([dict(ticket) for ticket in database.list_tickets(get_db(), get_workspace())])
     left, right = st.columns(2)
     with left:
         bar_chart(tickets["category"].value_counts(), "حسب القسم")
@@ -228,6 +243,7 @@ page = st.navigation(
         ],
     }
 )
-if not os.environ.get("TICKETS_DB"):
-    st.sidebar.caption("نسخة تجريبية ببيانات غير حقيقية. تعديلاتك تظهر لك وحدك وتختفي إذا أغلقت الصفحة.")
+get_workspace()
+if not TICKETS_DB:
+    st.sidebar.caption("نسخة تجريبية، لا تكتب فيها بيانات حقيقية. تذكرتك محفوظة برمزها، وقد تنمسح إذا أُعيد تشغيل الموقع.")
 page.run()

@@ -11,6 +11,7 @@ TABLES = """
 CREATE TABLE IF NOT EXISTS tickets (
     id INTEGER PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
+    workspace TEXT NOT NULL,
     customer TEXT NOT NULL,
     message TEXT NOT NULL,
     predicted TEXT NOT NULL,
@@ -33,6 +34,7 @@ CODE_CHARACTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
 def connect(path=":memory:"):
+    # Streamlit may run one visitor's clicks on different threads, one at a time.
     db = sqlite3.connect(path, check_same_thread=False)
     db.row_factory = sqlite3.Row
     db.executescript(TABLES)
@@ -48,27 +50,29 @@ def _time(moment):
     return (moment or now()).isoformat(timespec="seconds")
 
 
-def add_ticket(db, customer, message, category, confidence, priority, at=None):
+def add_ticket(db, workspace, customer, message, category, confidence, priority, at=None):
     """Save a ticket and return the code the customer uses to follow it."""
     code = "".join(secrets.choice(CODE_CHARACTERS) for _ in range(6))
     with db:
         db.execute(
-            "INSERT INTO tickets (code, customer, message, predicted, confidence,"
-            " category, priority, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (code, customer, message, category, confidence, category, priority, NEW, _time(at)),
+            "INSERT INTO tickets (code, workspace, customer, message, predicted,"
+            " confidence, category, priority, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (code, workspace, customer, message, category, confidence, category, priority, NEW, _time(at)),
         )
     return code
 
 
 def find_ticket(db, code):
+    """The code alone is enough, so the customer can follow the ticket from any device."""
     return db.execute("SELECT * FROM tickets WHERE code = ?", (code.strip().upper(),)).fetchone()
 
 
-def list_tickets(db):
+def list_tickets(db, workspace):
     """Unsolved first, then by priority, then oldest first."""
     return db.execute(
-        "SELECT * FROM tickets ORDER BY status = 'محلولة',"
-        " CASE priority WHEN 'عالية' THEN 0 WHEN 'متوسطة' THEN 1 ELSE 2 END, created_at"
+        "SELECT * FROM tickets WHERE workspace = ? ORDER BY status = 'محلولة',"
+        " CASE priority WHEN 'عالية' THEN 0 WHEN 'متوسطة' THEN 1 ELSE 2 END, created_at",
+        (workspace,),
     ).fetchall()
 
 
@@ -100,12 +104,13 @@ def list_replies(db, ticket_id):
     ).fetchall()
 
 
-def statistics(db):
+def statistics(db, workspace):
     row = db.execute(
         "SELECT COUNT(*) AS total,"
         " COALESCE(SUM(status != 'محلولة'), 0) AS unsolved,"
         " COALESCE(SUM(status != 'محلولة' AND priority = 'عالية'), 0) AS urgent,"
         " AVG((julianday(solved_at) - julianday(created_at)) * 24) AS average_hours"
-        " FROM tickets"
+        " FROM tickets WHERE workspace = ?",
+        (workspace,),
     ).fetchone()
     return dict(row)

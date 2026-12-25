@@ -26,7 +26,7 @@ In 5-fold cross-validation, the model is right on 83% of 200 example sentences (
 ## Limits
 
 - The example sentences and demo tickets are made up. Accuracy on real messages may be lower.
-- The online version is a demo. Each visitor gets a private copy that disappears when the page is closed.
+- The online version is a demo. Tickets are saved in a file and each visitor has separate ones, but the free host may erase the file when it restarts.
 - There is no employee login, so it is not ready for real customers.
 
 ## Run it
