@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import streamlit as st
+from psycopg import OperationalError
 
 import database
 import demo_data
@@ -13,9 +14,11 @@ from classifier import load_data, train
 from replies import REPLIES
 from triage import PRIORITIES, UNSURE, choose_category, choose_priority
 
-# Set TICKETS_DB to use the app for real. Without it, the app is a demo with made-up tickets.
-TICKETS_DB = os.environ.get("TICKETS_DB")
-DEMO_DB = os.path.join(tempfile.gettempdir(), "support_desk.db")
+# Where to save the tickets: a PostgreSQL link, or the path of a file.
+st.secrets.load_if_toml_exists()
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.path.join(tempfile.gettempdir(), "support_desk.db")
+# A demo starts with made-up tickets. Set DEMO=no to use the app for real.
+DEMO = os.environ.get("DEMO") != "no"
 ALL = "الكل"
 NEWEST, BY_PRIORITY = "الأحدث أولاً", "الأولوية الأعلى أولاً"
 CATEGORIES = [*REPLIES, UNSURE]
@@ -26,21 +29,13 @@ def get_model():
     return train(load_data())
 
 
-@st.cache_resource
-def prepare_database():
-    """Run once when the app starts: add the made-up tickets if the demo is empty."""
-    db = database.connect(TICKETS_DB or DEMO_DB)
-    if not TICKETS_DB and not database.list_tickets(db):
-        demo_data.fill(db, get_model())
-    db.close()
-
-
+@st.cache_resource(show_spinner="نجهّز التذاكر...")
 def get_db():
-    """Everyone uses the same file, so a new ticket reaches the employee right away."""
-    if "db" not in st.session_state:
-        prepare_database()
-        st.session_state.db = database.connect(TICKETS_DB or DEMO_DB)
-    return st.session_state.db
+    """Everyone shares the same database, so a new ticket reaches the employee right away."""
+    db = database.connect(DATABASE_URL)
+    if DEMO and not database.list_tickets(db):
+        demo_data.fill(db, get_model())
+    return db
 
 
 # ---------- Customer ----------
@@ -214,12 +209,12 @@ def ticket_details(ticket):
 
 
 def dashboard_page():
-    numbers = database.statistics(get_db())
-    if not numbers["total"]:
+    tickets = database.list_tickets(get_db())
+    if not tickets:
         st.title("لوحة المتابعة", anchor=False)
         st.info("ما فيه تذاكر إلى الآن. الأرقام تطلع بعد أول تذكرة.")
         return
-    tickets = database.list_tickets(get_db())
+    numbers = database.statistics(tickets)
     st.title(headline(numbers["unsolved"], numbers["urgent"]), anchor=False)
     sorted_by_model = sum(ticket["predicted"] != UNSURE for ticket in tickets) / len(tickets)
     st.html(
@@ -271,6 +266,10 @@ with st.container(key="topbar", horizontal=True, vertical_alignment="center", ga
     for number, link in enumerate(PAGES):
         with st.container(key=f"{'current' if link == page else 'link'}_{number}", width="content"):
             st.page_link(link, width="content")
-page.run()
-if not TICKETS_DB:
+try:
+    get_db()
+    page.run()
+except OperationalError:
+    st.error("ما قدرنا نوصل لقاعدة البيانات. جرّب تحدّث الصفحة بعد دقيقة.")
+if DEMO:
     st.html('<p class="demo">نسخة تجريبية مشتركة: أي زائر يشوف التذاكر، فلا تكتب بيانات حقيقية.</p>')

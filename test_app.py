@@ -1,7 +1,10 @@
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import psycopg
 import pytest
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import database
@@ -18,8 +21,19 @@ def model():
 
 
 @pytest.fixture
-def db():
-    return database.connect()
+def address(tmp_path):
+    """A new SQLite file, or an emptied PostgreSQL database if TEST_POSTGRES has its link."""
+    link = os.environ.get("TEST_POSTGRES")
+    if not link:
+        return str(tmp_path / "tickets.db")
+    with psycopg.connect(link) as connection:
+        connection.execute("DROP TABLE IF EXISTS replies, tickets")
+    return link
+
+
+@pytest.fixture
+def db(address):
+    return database.connect(address)
 
 
 def add(db, at=None):
@@ -55,10 +69,10 @@ def test_solve_time_and_reopening(db):
     values = (ticket["id"], ticket["category"], ticket["priority"])
     database.update_ticket(db, *values, database.SOLVED, start + timedelta(hours=4))
     database.update_ticket(db, *values, database.SOLVED, start + timedelta(hours=9))
-    assert database.statistics(db)["average_hours"] == pytest.approx(4, abs=0.01)
+    assert database.statistics(database.list_tickets(db))["average_hours"] == pytest.approx(4, abs=0.01)
     database.update_ticket(db, *values, database.WORKING)
-    assert database.statistics(db)["average_hours"] is None
-    assert database.statistics(db)["unsolved"] == 1
+    assert database.statistics(database.list_tickets(db))["average_hours"] is None
+    assert database.statistics(database.list_tickets(db))["unsolved"] == 1
 
 
 def test_strange_text_is_saved_as_text(db):
@@ -68,15 +82,14 @@ def test_strange_text_is_saved_as_text(db):
 
 def test_demo_data(db, model):
     demo_data.fill(db, model)
-    assert database.statistics(db)["total"] == len(demo_data.TICKETS)
+    assert database.statistics(database.list_tickets(db))["total"] == len(demo_data.TICKETS)
 
 
-def test_ticket_keeps_its_number_after_reconnecting(tmp_path):
-    path = tmp_path / "tickets.db"
-    first = add(database.connect(path))
-    second = add(database.connect(path))
+def test_ticket_keeps_its_number_after_reconnecting(address):
+    first = add(database.connect(address))
+    second = add(database.connect(address))
     assert (first["id"], second["id"]) == (1, 2)
-    assert database.find_ticket(database.connect(path), first["code"])["id"] == 1
+    assert database.find_ticket(database.connect(address), first["code"])["id"] == 1
 
 
 def test_demo_numbers_follow_the_time(db, model):
@@ -86,9 +99,11 @@ def test_demo_numbers_follow_the_time(db, model):
 
 
 @pytest.fixture
-def open_page(tmp_path, monkeypatch):
+def open_page(address, monkeypatch):
     """Open one page of the app, as a new visitor each time."""
-    monkeypatch.setenv("TICKETS_DB", str(tmp_path / "tickets.db"))
+    monkeypatch.setenv("DATABASE_URL", address)
+    monkeypatch.setenv("DEMO", "no")
+    st.cache_resource.clear()
 
     def run(page):
         script = Path("app.py").read_text(encoding="utf-8").replace("page.run()", f"{page}()").replace("__file__", repr(str(Path("app.py").resolve())))
@@ -126,8 +141,7 @@ def test_ticket_goes_from_the_customer_to_the_employee_and_back(open_page):
     assert f"<dd>{database.SOLVED}</dd>" in page_html(visitor)
 
 
-def test_employee_stays_on_the_same_ticket_when_a_new_one_arrives(open_page, tmp_path):
-    db = database.connect(tmp_path / "tickets.db")
+def test_employee_stays_on_the_same_ticket_when_a_new_one_arrives(open_page, db):
     add(db), add(db)
     employee = open_page("inbox_page")
     button(employee, "افتح تذكرة 1").click().run()
@@ -137,17 +151,16 @@ def test_employee_stays_on_the_same_ticket_when_a_new_one_arrives(open_page, tmp
     assert button(employee, "افتح تذكرة 3")
 
 
-def test_a_changed_box_is_saved_at_once(open_page, tmp_path):
-    db = database.connect(tmp_path / "tickets.db")
+def test_a_changed_box_is_saved_at_once(open_page, db):
     code = add(db)["code"]
     employee = open_page("inbox_page")
     next(box for box in employee.selectbox if box.label == "الأولوية").select("عالية").run()
     assert database.find_ticket(db, code)["priority"] == "عالية"
 
 
-def test_dashboard(open_page, tmp_path):
+def test_dashboard(open_page, db):
     assert not open_page("dashboard_page").exception
-    add(database.connect(tmp_path / "tickets.db"))
+    add(db)
     assert open_page("dashboard_page").title[0].value == "تذكرة وحدة تنتظر الحل"
 
 
@@ -156,8 +169,7 @@ def test_arabic_numbers():
     assert [counted(n, *words) for n in (1, 2, 3, 11)] == ["تذكرة", "تذكرتين", "3 تذاكر", "11 تذكرة"]
 
 
-def test_typed_html_stays_as_text(open_page, tmp_path):
-    db = database.connect(tmp_path / "tickets.db")
+def test_typed_html_stays_as_text(open_page, db):
     database.add_ticket(db, "<b>سعد</b>", "<img src=x>", "شكوى", 0.9, "عالية")
     for page in ("inbox_page", "dashboard_page"):
         html = page_html(open_page(page))

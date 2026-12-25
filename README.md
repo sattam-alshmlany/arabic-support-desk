@@ -26,7 +26,7 @@ In 5-fold cross-validation, the model is right on 83% of 200 example sentences (
 ## Limits
 
 - The example sentences and demo tickets are made up. Accuracy on real messages may be lower.
-- The online version is a shared demo: every visitor sees the same tickets. The free host may erase them when it restarts.
+- The online version is a shared demo: every visitor sees the same tickets.
 - There is no employee login, so it is not ready for real customers.
 
 ## Run it
@@ -36,13 +36,13 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-To keep the tickets in a file, set `TICKETS_DB` first:
+By default the tickets are saved in a temporary file. To keep them, set `DATABASE_URL` to a PostgreSQL link or a file path. Set `DEMO=no` to start without the made-up tickets:
 
 ```bash
-TICKETS_DB=tickets.db streamlit run app.py
+DEMO=no DATABASE_URL=tickets.db streamlit run app.py
 ```
 
-To run the tests, install `pytest` and run `python -m pytest`.
+To run the tests, install `pytest` and run `python -m pytest`. They use SQLite. Set `TEST_POSTGRES` to the link of an empty PostgreSQL database to run them there too: they delete its tickets.
 
 ## Files
 
@@ -50,7 +50,7 @@ To run the tests, install `pytest` and run `python -m pytest`.
 |---|---|
 | `app.py` | Pages for the customer and the employee |
 | `views.py`, `style.css` | The design: tickets, conversation, charts and colours |
-| `database.py` | Saves and reads tickets (SQLite) |
+| `database.py` | Saves and reads tickets (PostgreSQL online, SQLite on one computer) |
 | `triage.py` | Picks the department and priority |
 | `classifier.py` | The trained model and the keyword rules |
 | `evaluate.py` | Measures the accuracy |
