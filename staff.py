@@ -107,7 +107,6 @@ def inbox_page():
     with side:
         ticket_list()
     with thread.container(key="thread"):
-        st.html(views.ticket_head(ticket))
         messages(ticket["id"])
         reply_box(ticket, person)
     with details:
@@ -123,6 +122,7 @@ def wait_for_first_ticket():
 @st.fragment(run_every="8s")
 def messages(ticket_id):
     ticket = next(each for each in tickets.list_tickets(get_db()) if each["id"] == ticket_id)
+    st.html(views.ticket_head(ticket))
     st.html(views.conversation(ticket, tickets.list_replies(get_db(), ticket_id)))
 
 
