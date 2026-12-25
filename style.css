@@ -31,6 +31,9 @@
 .note { color: var(--muted); font-size: .92rem; line-height: 1.7; margin: 0; }
 .demo { color: var(--muted); font-size: .88rem; margin: 2.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); }
 
+/* The browser's memory of who is signed in: works without showing anything */
+.st-key-read_memory, [class*="st-key-save_memory"] { position: absolute; }
+
 /* Top bar */
 .st-key-topbar, .st-key-staffbar {
   background: var(--cobalt); box-shadow: 0 0 0 100vmax var(--cobalt); clip-path: inset(0 -100vmax);
