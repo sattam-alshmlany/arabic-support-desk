@@ -16,7 +16,6 @@ from triage import choose_category, choose_priority
 
 # username, name, role, departments
 TEAM = [
-    ("demo-supervisor", "فيصل", team.SUPERVISOR, []),
     ("demo-1", "مشاعل", team.EMPLOYEE, ["تسجيل الدخول", "استفسار عام"]),
     ("demo-2", "زياد", team.EMPLOYEE, ["تسجيل الدخول", "العقود"]),
     ("demo-3", "لطيفة", team.EMPLOYEE, ["الرواتب", "شكوى"]),
@@ -75,6 +74,7 @@ VERSION = 3
 
 def prepare(db, model):
     """Add what is missing, and start the made-up tickets again if the last start is a day old."""
+    _remove_open_supervisor(db)
     names = {person["username"] for person in team.list_team(db)}
     for username, name, role, departments in TEAM:
         if username not in names:
@@ -89,6 +89,20 @@ def prepare(db, model):
         _reset(run, model)
         save_setting(run, "demo_version", VERSION)
     share_out(db)
+
+
+def _remove_open_supervisor(db):
+    """The first version let every visitor in as the supervisor. Now only a password does."""
+    with db.transaction() as run:
+        open_one = run("SELECT id FROM users WHERE username = 'demo-supervisor'").fetchone()
+        if open_one is None:
+            return
+        run("DELETE FROM sessions WHERE user_id = %s", (open_one["id"],))
+        run("UPDATE tickets SET assignee = NULL WHERE assignee = %s", (open_one["id"],))
+        admin = run("SELECT id FROM users WHERE username = 'admin'").fetchone()
+        if admin:  # What the old account did stays in the log, under the real one.
+            run("UPDATE moves SET actor = %s WHERE actor = %s", (admin["id"], open_one["id"]))
+            run("DELETE FROM users WHERE id = %s", (open_one["id"],))
 
 
 def _reset(run, model):

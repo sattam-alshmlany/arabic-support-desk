@@ -11,6 +11,7 @@ EMPLOYEE, SUPERVISOR = "employee", "supervisor"
 ROLES = {EMPLOYEE: "موظف", SUPERVISOR: "مشرف"}
 SIGN_IN_LASTS = timedelta(days=7)
 SHORTEST_PASSWORD = 8
+ADMIN_NAME = "فيصل"  # to start with. It can be changed in the app
 
 
 def hash_password(password, salt=None):
@@ -44,8 +45,10 @@ def prepare_admin(db, password):
     """Create the account, or give it a password again if the saved one was emptied in the database."""
     with db.transaction() as run:
         row = run("SELECT id, password FROM users WHERE username = 'admin'").fetchone()
+        # The first version called this account by its role. Any other name was chosen by its owner.
+        run("UPDATE users SET name = %s WHERE username = 'admin' AND name = 'المشرف'", (ADMIN_NAME,))
     if row is None:
-        add_person(db, "admin", "المشرف", SUPERVISOR, password=password)
+        add_person(db, "admin", ADMIN_NAME, SUPERVISOR, password=password)
     elif row["password"] == "":
         set_password(db, row["id"], password)
 

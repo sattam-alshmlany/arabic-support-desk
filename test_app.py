@@ -152,6 +152,19 @@ def test_the_mistake_belongs_to_who_changed_the_department(db, people):
     assert move["to_employee"] != ticket["assignee"] == move["refused"]["actor"]
 
 
+def test_member_page_shows_only_that_employee(db, people, visit):
+    mine, other = add(db), add(db, category=SALARIES)
+    tickets.staff_reply(db, mine["id"], "تم", mine["employee"], close=True)
+    waiting = add(db)
+    tickets.transfer(db, waiting["id"], mine["assignee"], "له", people["boss"], is_supervisor=True)
+    username = next(each["username"] for each in team.list_team(db) if each["id"] == mine["assignee"])
+    page = visit("supervisor.member_page", "boss", employee=username)
+    labels = [button.label for button in page.button]
+    assert f"افتح تذكرة {mine['id']}" in labels and f"افتح تذكرة {waiting['id']}" in labels
+    assert f"افتح تذكرة {other['id']}" not in labels
+    assert visit("supervisor.member_page", "boss", employee="nobody").info
+
+
 def test_charts_follow_the_tickets(db, people):
     import supervisor
 
@@ -313,6 +326,36 @@ def test_admin_keeps_a_changed_password_when_the_app_restarts(db):
     assert team.check_password(db, "admin", "") is None
     team.prepare_admin(db, "first-password")
     assert team.check_password(db, "admin", "first-password")
+
+
+def test_admin_gets_a_name_but_keeps_a_chosen_one(db):
+    team.add_person(db, "admin", "المشرف", team.SUPERVISOR, password="first-password")
+    team.prepare_admin(db, "first-password")
+    admin = team.check_password(db, "admin", "first-password")
+    assert admin["name"] == team.ADMIN_NAME
+    team.set_name(db, admin["id"], "سارة")
+    team.prepare_admin(db, "first-password")
+    assert team.check_password(db, "admin", "first-password")["name"] == "سارة"
+
+
+def test_open_supervisor_is_removed_and_the_log_stays(db, model):
+    team.add_person(db, "demo-supervisor", "فيصل", team.SUPERVISOR)
+    old = team.list_team(db)[0]["id"]
+    token = team.start_session(db, old)
+    demo_data.prepare(db, model)
+    assert team.find_session(db, token) is None
+    ticket = add(db)
+    tickets.set_category(db, ticket["id"], SALARIES, old)
+    team.prepare_admin(db, "first-password")
+    demo_data.prepare(db, model)
+    assert [each["username"] for each in team.list_team(db) if each["role"] == team.SUPERVISOR] == ["admin"]
+    assert tickets.list_moves(db)[0]["actor_name"] == team.ADMIN_NAME
+
+
+def test_team_page_lists_every_supervisor(db, people, visit):
+    team.add_person(db, "sara", "سارة", team.SUPERVISOR, password="sara-password")
+    page = html(visit("supervisor.team_page", "boss"))
+    assert "سارة" in page and "(أنت)" in page
 
 
 def test_demo_accounts_cannot_sign_in_with_a_password(db):

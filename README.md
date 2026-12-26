@@ -4,7 +4,7 @@ A support system that helps a team answer customers faster. Each ticket goes str
 
 **Try it:** https://sattam-support-desk.streamlit.app
 
-To see the team's side, open "دخول فريق الدعم" and choose the demo supervisor or the demo employee.
+To see the team's side, open "دخول فريق الدعم" and choose any demo employee. To try another one, sign out first. The supervisor signs in with a password.
 
 ## Who uses it
 
@@ -15,6 +15,7 @@ To see the team's side, open "دخول فريق الدعم" and choose the demo 
 **Supervisor:** sees everything.
 - A dashboard for the last hour, day, week or month. Click a number to open the tickets behind it.
 - The load on each employee, how the times compare with the period before, and how often employees had to correct the model.
+- A page for each employee: open tickets, solved tickets, times, and tickets that came back.
 - Controls: who is available, which departments they know, how long each priority may wait, and when a ticket may be passed on.
 - Automatic alerts and a log of every change of department or employee, with the reason.
 
@@ -51,7 +52,7 @@ Settings, as environment variables or Streamlit secrets:
 |---|---|
 | `DATABASE_URL` | A PostgreSQL link or a file path. Without it, tickets are saved in a temporary file |
 | `DEMO` | Set to `no` to start without the made-up team and tickets |
-| `ADMIN_PASSWORD` | The first password of the supervisor account `admin`. Change it in the app, and this one stops working |
+| `ADMIN_PASSWORD` | The first password of the supervisor account `admin`. Change it in the app, and this one stops working. Without it there is no supervisor |
 
 To run the tests, install `pytest` and run `python -m pytest`. They use SQLite. Set `TEST_POSTGRES` to the link of an empty PostgreSQL database to run them there too: they delete its tables.
 

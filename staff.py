@@ -59,18 +59,15 @@ def sign_in_page():
 
 
 def demo_accounts():
-    people = [person for person in team.list_team(get_db()) if person["is_demo"]]
+    people = [person for person in team.list_team(get_db()) if person["is_demo"] and person["role"] == team.EMPLOYEE]
     with st.container(border=True, key="demo_accounts"):
         st.subheader("جرّب النظام بحساب تجريبي", anchor=False)
-        for role, label in ((team.SUPERVISOR, "ادخل كمشرف"), (team.EMPLOYEE, "أو كأحد الموظفين")):
-            st.html(f'<p class="note">{label}</p>')
-            with st.container(horizontal=True, gap="small"):
-                for person in people:
-                    if person["role"] == role and st.button(
-                        person["name"], type="primary" if role == team.SUPERVISOR else "secondary", width="stretch"
-                    ):
-                        sign_in(person)
-                        st.rerun()
+        st.html('<p class="note">ادخل كأحد الموظفين</p>')
+        with st.container(horizontal=True, gap="small"):
+            for person in people:
+                if st.button(person["name"], width="stretch"):
+                    sign_in(person)
+                    st.rerun()
 
 
 def right_password(username, password, wrong_message):

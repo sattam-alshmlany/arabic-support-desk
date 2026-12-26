@@ -225,6 +225,20 @@ def return_row(move):
     )
 
 
+def supervisor_name(name, username, is_me):
+    me = " (أنت)" if is_me else ""
+    return f'<p class="note"><strong>{escape(name)}</strong>{me}<br><b class="code">{escape(username)}</b></p>'
+
+
+def member_head(name, departments, available):
+    chips = "".join(f'<i class="paper-{PAPER[each]}">{each}</i>' for each in departments)
+    state = "متاح للتذاكر الجديدة" if available else "غير متاح للتذاكر الجديدة"
+    return (
+        f'<div class="member"><h1>{escape(name)}</h1><div class="chips">{chips}</div>'
+        f'<p class="{"on" if available else "off"}">{state}</p></div>'
+    )
+
+
 def workload(name, departments, available, open_count, late_count, solved_count, reply_time, top, moves):
     chips = "".join(f'<i class="paper-{PAPER[each]}">{each}</i>' for each in departments)
     late = f'<em class="time late">{late_count} متأخرة</em>' if late_count else ""

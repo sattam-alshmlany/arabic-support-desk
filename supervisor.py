@@ -229,8 +229,81 @@ def team_load(chosen, period, category, moves):
             max(still_open.values()),
             count_moves(moves, person["id"], start),
         )
-        if covered_button(html, f"اعرض تذاكر {person['name']}", f"person_{person['id']}"):
-            go_to_inbox(OPEN, category=category, employee=person["name"])
+        if covered_button(html, f"افتح صفحة {person['name']}", f"person_{person['id']}"):
+            st.session_state.member_period = period
+            st.switch_page(st.session_state.pages["member"], query_params={"employee": person["username"]})
+
+
+def member_page():
+    """One employee, as the supervisor sees them."""
+    if st.button("ارجع للوحة التحكم", icon=":material/arrow_forward:", width="content", key="back_to_dashboard"):
+        st.switch_page(st.session_state.pages["dashboard"])
+    # The browser's back button drops what is after the "?", so the last employee is remembered.
+    username = st.query_params.get("employee") or st.session_state.get("member")
+    st.session_state.member = username
+    person = next(
+        (each for each in team.list_team(get_db()) if each["username"] == username and each["role"] == team.EMPLOYEE),
+        None,
+    )
+    if person is None:
+        st.info("ما فيه موظف بهذا الاسم. ارجع للوحة التحكم واختر من ضغط الفريق.")
+        return
+    about, period_box = st.columns([7, 5], vertical_alignment="bottom")
+    about.html(views.member_head(person["name"], person["departments"], person["available"]))
+    st.session_state.setdefault("member_period", "24 ساعة")
+    period = period_box.segmented_control(
+        "المدة", list(PERIODS), key="member_period", width="stretch", required=True
+    )
+    member_numbers(person, period)
+
+
+@st.fragment(run_every="15s")
+def member_numbers(person, period):
+    given = tickets.by_urgency(
+        [ticket for ticket in tickets.list_tickets(get_db()) if ticket["assignee"] == person["id"]]
+    )
+    still_open = [ticket for ticket in given if ticket["status"] != tickets.SOLVED]
+    length = PERIODS[period]
+    start = time_text(now() - length)
+    current = tickets.summary(given, now() - length, now())
+    before = tickets.summary(given, now() - 2 * length, now() - length)
+    solved = [ticket for ticket in given if (ticket["solved_at"] or "") > start]
+    solved.sort(key=lambda ticket: ticket["solved_at"], reverse=True)
+    late = sum(ticket["late"] for ticket in still_open)
+    moves = tickets.list_moves(get_db())
+    counts = count_moves(moves, person["id"], start)
+
+    tiles = [
+        ("متأخرة الآن", late, "late" if late else ""),
+        ("مفتوحة الآن", len(still_open), ""),
+        (f"انحلّت، {period}", len(solved), "period"),
+        (f"رجعت بعد تغيير القسم، {period}", counts[tickets.RETURN], "period"),
+        (f"تحولت لزميل، {period}", counts[tickets.WORKLOAD], "period"),
+    ]
+    with st.container(key="tiles"):
+        for column, (name, value, kind) in zip(st.columns(len(tiles), gap="small"), tiles):
+            column.html(views.tile(name, value, kind))
+    st.html(
+        views.measures(
+            [
+                time_measure("متوسط أول رد", current["reply_hours"], before["reply_hours"]),
+                time_measure("متوسط وقت الحل", current["solve_hours"], before["solve_hours"]),
+                share_measure("ردود في وقتها", current["on_time"], before["on_time"]),
+            ]
+        )
+    )
+    open_box, solved_box = st.columns(2, gap="medium")
+    for box, key, title, shown, empty in (
+        (open_box, "urgent", f"التذاكر المفتوحة، {len(still_open)}", still_open, "ما فيه تذاكر مفتوحة."),
+        (solved_box, "team_load", f"التذاكر المحلولة، {period}", solved[:20], "ما انحلّت تذاكر في هذه المدة."),
+    ):
+        with box.container(key=key):
+            st.subheader(title, anchor=False)
+            if not shown:
+                st.html(f'<p class="note">{empty}</p>')
+            for ticket in shown:
+                if covered_button(views.ticket_row(ticket), f"افتح تذكرة {ticket['id']}", f"row_{ticket['id']}"):
+                    go_to_inbox(ALL, employee=person["name"], ticket=ticket["id"])
 
 
 def requests(chosen, period):
@@ -288,6 +361,7 @@ def team_page():
                 format_func=lambda minutes: TRANSFER_WAITS.get(minutes) or views.duration(minutes / 60),
                 on_change=lambda: tickets.set_transfer_wait(db, st.session_state[f"wait-{wait}"]),
             )
+        supervisors_box(db)
         add_person_form(db)
 
 
@@ -310,23 +384,39 @@ def employee_card(db, person):
             placeholder="اختر قسم أو أكثر",
             on_change=lambda: team.set_departments(db, number, st.session_state[departments_key]),
         )
-        if not person["is_demo"] and not current_person()["is_demo"]:
-            with st.popover("كلمة مرور جديدة لهذا الموظف"), st.form(f"reset-{number}", border=False, clear_on_submit=True):
-                password = st.text_input("كلمة المرور الجديدة", type="password", autocomplete="new-password")
-                if st.form_submit_button("احفظها", type="primary"):
-                    if len(password) < team.SHORTEST_PASSWORD:
-                        st.error("اكتب 8 أحرف أو أكثر.")
-                    else:
-                        team.set_password(db, number, password)
-                        st.success("تغيرت، وتشتغل من الآن.")
+        if not person["is_demo"]:
+            reset_password(db, person)
+
+
+def reset_password(db, person):
+    number = person["id"]
+    with st.popover("كلمة مرور جديدة"), st.form(f"reset-{number}", border=False, clear_on_submit=True):
+        password = st.text_input("كلمة المرور الجديدة", type="password", autocomplete="new-password")
+        if st.form_submit_button("احفظها", type="primary"):
+            if len(password) < team.SHORTEST_PASSWORD:
+                st.error("اكتب 8 أحرف أو أكثر.")
+            else:
+                team.set_password(db, number, password)
+                st.success("تغيرت، وتشتغل من الآن.")
+
+
+def supervisors_box(db):
+    me = current_person()
+    with st.container(border=True, key="supervisors"):
+        st.subheader("المشرفين", anchor=False)
+        for person in team.list_team(db):
+            if person["role"] != team.SUPERVISOR:
+                continue
+            name, reset = st.columns([3, 2], vertical_alignment="center")
+            name.html(views.supervisor_name(person["name"], person["username"], person["id"] == me["id"]))
+            if person["id"] != me["id"]:  # Your own is in "حسابي", and asks for the old one.
+                with reset:
+                    reset_password(db, person)
 
 
 def add_person_form(db):
     with st.container(border=True, key="new_person"):
         st.subheader("أضف عضو للفريق", anchor=False)
-        if current_person()["is_demo"]:
-            st.html('<p class="note">تشتغل بحساب المشرف الحقيقي. مقفلة هنا عشان ما يضيف الزوار أسماء.</p>')
-            return
         with st.form("new_person", border=False, clear_on_submit=True):
             name = st.text_input("الاسم", max_chars=40)
             username = st.text_input("اسم المستخدم (بالإنجليزي)", max_chars=30)
