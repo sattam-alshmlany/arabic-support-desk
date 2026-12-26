@@ -1,0 +1,111 @@
+{
+  "name": "Wasl - daily report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "dc848b95-d7bd-40c5-8486-de59eb2752b8",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH yesterday AS (\n  SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date - 1 AS day\n)\nSELECT to_char(day, 'YYYY-MM-DD') AS day,\n  count(*) FILTER (WHERE created_at::date = day)::int AS received,\n  count(*) FILTER (WHERE status = 'محلولة' AND solved_at::date = day)::int AS solved,\n  count(*) FILTER (WHERE status <> 'محلولة')::int AS open_now,\n  count(*) FILTER (WHERE late)::int AS late_now,\n  (SELECT json_agg(each) FROM (\n    SELECT COALESCE(employee, 'بدون موظف') AS employee, count(*)::int AS late\n    FROM automation.tickets WHERE late\n    GROUP BY 1 ORDER BY 2 DESC, 1\n  ) AS each) AS late_by_employee\nFROM yesterday LEFT JOIN automation.tickets ON true\nGROUP BY day\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        224,
+        0
+      ],
+      "id": "928d9a74-be12-40ad-928d-28ef32a61b03",
+      "name": "Execute a SQL query"
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "CELL = 'style=\"border:1px solid #ddd;padding:8px;text-align:right\"'\n\n\ndef table(rows):\n    lines = \"\".join(f\"<tr><td {CELL}>{name}</td><td {CELL}><b>{number}</b></td></tr>\" for name, number in rows)\n    return f'<table style=\"border-collapse:collapse\">{lines}</table>'\n\n\nreport = _items[0][\"json\"]\nnumbers = table([\n    (\"تذاكر وصلت أمس\", report[\"received\"]),\n    (\"تذاكر انحلت أمس\", report[\"solved\"]),\n    (\"مفتوحة الحين\", report[\"open_now\"]),\n    (\"متأخرة الحين\", report[\"late_now\"]),\n])\n\n# إذا ما فيه تأخير يطلع سطر واحد بدل الجدول\nlate = report[\"late_by_employee\"] or []\nif late:\n    details = \"<p>المتأخرة عند كل موظف:</p>\" + table([(one[\"employee\"], one[\"late\"]) for one in late])\nelse:\n    details = \"<p>ما فيه تذاكر متأخرة.</p>\"\n\nreturn [{\"json\": {\n    \"subject\": f\"وَصل: تقرير يوم {report['day']}\",\n    \"body\": f\"\"\"<div dir=\"rtl\" style=\"font-family:Tahoma,Arial;font-size:14px\">\n<p>صباح الخير، هذي أرقام الدعم الفني:</p>\n{numbers}\n{details}\n<p><a href=\"https://sattam-support-desk.streamlit.app/\">افتح نظام وَصل</a></p>\n</div>\"\"\",\n}}]\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "45373cc7-0bd2-433b-89a2-71b3a6eeefc9",
+      "name": "Code in Python"
+    },
+    {
+      "parameters": {
+        "sendTo": "supervisor@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        0
+      ],
+      "id": "67bb8c48-0d35-401d-bdc2-67ad6d661188",
+      "name": "Send a message",
+      "retryOnFail": true
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Code in Python",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in Python": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Riyadh"
+  }
+}

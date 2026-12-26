@@ -1,0 +1,137 @@
+{
+  "name": "Wasl - late ticket alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "64c809f7-d5aa-4a04-b139-6d4786e17155",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT ticket, employee, category, priority,\n  to_char(due, 'HH24:MI') AS due_time,\n  (EXTRACT(EPOCH FROM (now() AT TIME ZONE 'Asia/Riyadh') - due) / 60)::int AS minutes_late\nFROM automation.tickets\nWHERE late\nORDER BY due",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        224,
+        0
+      ],
+      "id": "ecebd5dc-7e29-4e8f-a13c-f07fb2f86e2b",
+      "name": "Execute a SQL query"
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.ticket }}-{{ $json.due_time }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "d4283b45-b70b-4a86-9abe-7422c0f1c29f",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "CELL = 'style=\"border:1px solid #ddd;padding:8px;text-align:right\"'\nTITLES = [\"التذكرة\", \"الموظف\", \"القسم\", \"الأولوية\", \"موعد الرد\", \"مدة التأخير\"]\n\n\ndef duration(minutes):\n    \"\"\"95 تصير: 1 ساعة و35 دقيقة\"\"\"\n    hours, rest = divmod(minutes, 60)\n    return f\"{hours} ساعة و{rest} دقيقة\" if hours else f\"{rest} دقيقة\"\n\n\ndef row(values, tag=\"td\"):\n    return \"<tr>\" + \"\".join(f\"<{tag} {CELL}>{value}</{tag}>\" for value in values) + \"</tr>\"\n\n\n# كل التذاكر اللي وصلت من المربع السابق\ntickets = [item[\"json\"] for item in _items]\ntable = row(TITLES, \"th\")\nfor t in tickets:\n    table += row([\n        t[\"ticket\"], t[\"employee\"] or \"بدون موظف\", t[\"category\"],\n        t[\"priority\"], t[\"due_time\"], duration(t[\"minutes_late\"]),\n    ])\n\n# رسالة وحدة، مهما كان عدد التذاكر\nreturn [{\"json\": {\n    \"subject\": f\"وَصل: عدد التذاكر المتأخرة {len(tickets)}\",\n    \"body\": f\"\"\"<div dir=\"rtl\" style=\"font-family:Tahoma,Arial;font-size:14px\">\n<p>هذي التذاكر تعدّت موعد الرد، والأقدم موعداً في الأول:</p>\n<table style=\"border-collapse:collapse\">{table}</table>\n<p><a href=\"https://sattam-support-desk.streamlit.app/\">افتح نظام وَصل</a></p>\n</div>\"\"\",\n}}]\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "5310ffec-c3c7-4adc-a2c7-89b8b5accce5",
+      "name": "Code in Python"
+    },
+    {
+      "parameters": {
+        "sendTo": "supervisor@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        0
+      ],
+      "id": "355c4931-0b43-4d21-ac81-476247819811",
+      "name": "Send a message",
+      "retryOnFail": true
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Code in Python",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in Python": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Riyadh"
+  }
+}
