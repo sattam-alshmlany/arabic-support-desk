@@ -37,7 +37,7 @@ An employee could change the department only to get rid of a ticket. So the coll
 
 - The example sentences and demo tickets are made up. Accuracy on real messages may be lower.
 - The time to answer counts every hour of the day, not only working hours.
-- The online version is a shared demo. Anyone can use the demo accounts, and the made-up tickets start again every day. Tickets opened by visitors stay.
+- The online version is a shared demo. Anyone can use the demo accounts, and the made-up tickets start again every 3 hours. Tickets opened by visitors stay.
 
 ## Run it
 

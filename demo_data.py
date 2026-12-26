@@ -1,7 +1,7 @@
 """Made-up team and tickets, so a visitor does not see an empty system.
 
-Every day the made-up tickets go back to how they started, with new times. Otherwise they would
-all be weeks late. Tickets that visitors open are never changed here.
+Every few hours the made-up tickets go back to how they started, with new times. Otherwise they
+would all be late. Tickets that visitors open are never changed here.
 """
 from datetime import datetime, timedelta
 
@@ -71,10 +71,11 @@ RETURNED = {"غادة": 12, "ليلى": 130}
 PASSED_ON = {"مشعل": "عندي تذاكر دخول عاجلة"}
 # Change this when the made-up tickets change, so an open site gets the new ones.
 VERSION = 3
+LASTS = timedelta(hours=3)
 
 
 def prepare(db, model):
-    """Add what is missing, and start the made-up tickets again if the last start is a day old."""
+    """Add what is missing, and start the made-up tickets again if the last start is too old."""
     _remove_open_supervisor(db)
     names = {person["username"] for person in team.list_team(db)}
     for username, name, role, departments in TEAM:
@@ -85,7 +86,7 @@ def prepare(db, model):
         newest = run("SELECT MAX(created_at) AS at FROM tickets WHERE demo IS NOT NULL").fetchone()["at"]
         version = run("SELECT value FROM settings WHERE name = 'demo_version'").fetchone()
         current = version is not None and version["value"] == VERSION
-        if current and newest and datetime.fromisoformat(newest) > now() - timedelta(days=1):
+        if current and newest and datetime.fromisoformat(newest) > now() - LASTS:
             return
         _reset(run, model)
         save_setting(run, "demo_version", VERSION)

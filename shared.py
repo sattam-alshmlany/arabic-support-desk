@@ -50,7 +50,7 @@ def _connect():
     return db
 
 
-@st.cache_resource(ttl="1h", show_spinner=False)
+@st.cache_resource(ttl="10m", show_spinner=False)
 def _keep_demo_fresh():
     demo_data.prepare(_connect(), get_model())
     return True

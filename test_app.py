@@ -1,5 +1,5 @@
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 import pytest
@@ -422,12 +422,18 @@ def test_first_version_of_the_database_is_upgraded(address):
     assert tickets.find_ticket(new, "abc234")["employee"] == "جواهر"
 
 
-def test_demo_starts_again_every_day_and_keeps_real_tickets(db, model):
+def test_demo_starts_again_after_a_few_hours_and_keeps_real_tickets(db, model):
     demo_data.prepare(db, model)
     real = add(db, customer="ليان")
     count = len(tickets.list_tickets(db))
     demo_ticket = next(ticket for ticket in tickets.list_tickets(db) if ticket["demo"] == 35)
     tickets.staff_reply(db, demo_ticket["id"], "تم", "أنس", close=True)
+    with db.transaction() as run:
+        for row in run("SELECT id, created_at FROM tickets WHERE demo IS NOT NULL").fetchall():
+            time = datetime.fromisoformat(row["created_at"]) - timedelta(hours=2)
+            run("UPDATE tickets SET created_at = %s WHERE id = %s", (database.time_text(time), row["id"]))
+    demo_data.prepare(db, model)
+    assert again(db, demo_ticket)["status"] == tickets.SOLVED
     with db.transaction() as run:
         run("UPDATE tickets SET created_at = '2026-01-01T00:00:00' WHERE demo IS NOT NULL")
     demo_data.prepare(db, model)
