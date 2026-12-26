@@ -4,7 +4,7 @@ A support system that helps a team answer customers faster. Each ticket goes str
 
 **Try it:** https://sattam-support-desk.streamlit.app
 
-To see the team's side, open "دخول فريق الدعم" and choose any demo employee. To try another one, sign out first. The supervisor signs in with a password.
+To see the team's side, open "دخول فريق الدعم" and choose "شوف لوحة المشرف" to see the dashboard without changing anything, or any demo employee. To try another one, sign out first. The real supervisor signs in with a password.
 
 ## Who uses it
 

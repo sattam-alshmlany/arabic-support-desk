@@ -352,6 +352,32 @@ def test_open_supervisor_is_removed_and_the_log_stays(db, model):
     assert tickets.list_moves(db)[0]["actor_name"] == team.ADMIN_NAME
 
 
+def test_viewer_sees_the_dashboard_and_changes_nothing(db, people, visit):
+    ticket = add(db)
+    team.add_person(db, "guest", "زائر", team.VIEWER)
+    people["guest"] = next(each["id"] for each in team.list_team(db) if each["username"] == "guest")
+    assert "تذكرة" in html(visit("supervisor.dashboard_page", "guest")) or visit("supervisor.dashboard_page", "guest").title
+    inbox = visit("staff.inbox_page", "guest")
+    assert "وضع المشاهدة" in html(inbox) and not inbox.text_area
+    assert ticket["code"] not in html(inbox) and ticket["code"] in html(visit("staff.inbox_page", "boss"))
+    assert {box.label for box in inbox.selectbox} == {"القسم", "الموظف", "المدة"}  # the filters
+    assert [button.label for button in inbox.button] == [f"افتح تذكرة {ticket['id']}"]
+    assert again(db, ticket)["assignee"] != people["guest"]
+
+
+def test_viewer_cannot_open_the_team_page(db, people, monkeypatch, address):
+    import shared
+
+    monkeypatch.setenv("DATABASE_URL", address)
+    monkeypatch.setattr(shared, "DATABASE_URL", address)
+    monkeypatch.setattr(shared, "DEMO", False)
+    source = open("app.py", encoding="utf-8").read()
+    allowed = source[source.index("ALLOWED = {") : source.index("INSIDE")]
+    names = {}
+    exec(allowed, {"team": team}, names)
+    assert names["ALLOWED"][team.VIEWER] == ["dashboard", "inbox"]
+
+
 def test_team_page_lists_every_supervisor(db, people, visit):
     team.add_person(db, "sara", "سارة", team.SUPERVISOR, password="sara-password")
     page = html(visit("supervisor.team_page", "boss"))

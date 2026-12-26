@@ -20,6 +20,7 @@ TEAM = [
     ("demo-2", "زياد", team.EMPLOYEE, ["تسجيل الدخول", "العقود"]),
     ("demo-3", "لطيفة", team.EMPLOYEE, ["الرواتب", "شكوى"]),
     ("demo-4", "أنس", team.EMPLOYEE, ["الرواتب", "العقود", "شكوى", "استفسار عام"]),
+    ("demo-viewer", "زائر", team.VIEWER, []),
 ]
 
 HOUR, DAY = 60, 24 * 60

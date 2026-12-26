@@ -59,13 +59,19 @@ def sign_in_page():
 
 
 def demo_accounts():
-    people = [person for person in team.list_team(get_db()) if person["is_demo"] and person["role"] == team.EMPLOYEE]
+    people = [person for person in team.list_team(get_db()) if person["is_demo"]]
+    viewer = next((person for person in people if person["role"] == team.VIEWER), None)
     with st.container(border=True, key="demo_accounts"):
         st.subheader("جرّب النظام بحساب تجريبي", anchor=False)
-        st.html('<p class="note">ادخل كأحد الموظفين</p>')
+        if viewer:
+            st.html('<p class="note">للمشاهدة فقط، بدون تغيير</p>')
+            if st.button("شوف لوحة المشرف", icon=":material/visibility:", type="primary", width="stretch"):
+                sign_in(viewer)
+                st.rerun()
+        st.html('<p class="note">أو ادخل كأحد الموظفين</p>')
         with st.container(horizontal=True, gap="small"):
             for person in people:
-                if st.button(person["name"], width="stretch"):
+                if person["role"] == team.EMPLOYEE and st.button(person["name"], width="stretch"):
                     sign_in(person)
                     st.rerun()
 
@@ -136,7 +142,7 @@ def change_password(person, old, new, again):
 def visible_tickets(person):
     """An employee sees only their own tickets. The supervisor sees all of them."""
     everything = tickets.by_urgency(tickets.list_tickets(get_db()))
-    if person["role"] == team.SUPERVISOR:
+    if person["role"] != team.EMPLOYEE:
         return everything
     return [ticket for ticket in everything if ticket["assignee"] == person["id"]]
 
@@ -158,9 +164,14 @@ def inbox_page():
     with thread.container(key="thread"):
         messages(ticket["id"])
         confirm_department(ticket, person)
-        reply_box(ticket, person)
+        if person["role"] != team.VIEWER:
+            reply_box(ticket, person)
     with details:
-        ticket_details(ticket, person)
+        if person["role"] == team.VIEWER:
+            st.html(views.model_guess(ticket))
+            st.html(views.ticket_facts(ticket))
+        else:
+            ticket_details(ticket, person)
 
 
 @st.fragment(run_every="8s")
@@ -172,7 +183,8 @@ def wait_for_first_ticket():
 @st.fragment(run_every="8s")
 def messages(ticket_id):
     ticket = next(each for each in tickets.list_tickets(get_db()) if each["id"] == ticket_id)
-    st.html(views.ticket_head(ticket))
+    # With the code, a viewer could write in the customer's name.
+    st.html(views.ticket_head(ticket, with_code=current_person()["role"] != team.VIEWER))
     replies = tickets.list_replies(get_db(), ticket_id, with_notes=True)
     st.html(views.conversation(ticket, replies))
 
@@ -191,7 +203,7 @@ def ticket_list():
     person = current_person()
     if person is None:
         st.rerun()
-    is_supervisor = person["role"] == team.SUPERVISOR
+    sees_all = person["role"] != team.EMPLOYEE
     st.session_state.setdefault("inbox_view", OPEN)
     search = st.text_input(
         "بحث", placeholder="ابحث بالاسم أو الرقم أو رمز المتابعة", label_visibility="collapsed", icon=":material/search:"
@@ -201,7 +213,7 @@ def ticket_list():
     )
     left, right = st.columns(2)
     category = left.selectbox("القسم", [ALL, *CATEGORIES], key="inbox_category")
-    if is_supervisor:
+    if sees_all:
         names = [each["name"] for each in team.list_team(get_db()) if each["role"] == team.EMPLOYEE]
         employee = right.selectbox("الموظف", [ALL, *names, NOBODY], key="inbox_employee")
         period = st.selectbox("المدة", [ALL, *PERIODS], key="inbox_period")
@@ -226,7 +238,7 @@ def ticket_list():
     with st.container(height=520, key="list", border=False):
         for ticket in shown:
             number = ticket["id"]
-            row = views.ticket_row(ticket, number == st.session_state.get("opened"), is_supervisor)
+            row = views.ticket_row(ticket, number == st.session_state.get("opened"), sees_all)
             if covered_button(row, f"افتح تذكرة {number}", f"row_{number}"):
                 st.session_state.opened = number
                 st.session_state.pop("saved", None)

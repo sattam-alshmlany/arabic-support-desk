@@ -123,12 +123,13 @@ def ticket_row(ticket, is_open=False, show_employee=False):
     )
 
 
-def ticket_head(ticket):
+def ticket_head(ticket, with_code=True):
     time, kind = deadline(ticket)
+    code = f"، رمز المتابعة <b class=\"code\">{ticket['code']}</b>" if with_code else ""
     employee = escape(ticket["employee"] or "بدون موظف")
     return (
         f'<div class="head {paper(ticket)}"><b>{ticket["id"]}</b><div>'
-        f"<strong>{escape(ticket['customer'])}</strong><span>عند {employee}، رمز المتابعة <b class=\"code\">{ticket['code']}</b></span></div>"
+        f"<strong>{escape(ticket['customer'])}</strong><span>عند {employee}{code}</span></div>"
         f'<em class="time {kind}">{time}</em></div>'
     )
 
@@ -222,6 +223,16 @@ def return_row(move):
         f"الإرجاع: {sender}، إلى {right}</span>"
         f'<span class="blame">المسؤول: {changed}</span>'
         f"<small>{sender}، {time_ago(move['created_at'])}</small></div>"
+    )
+
+
+def ticket_facts(ticket):
+    """What the boxes beside a ticket say, for someone who may not change them."""
+    rows = (("القسم", ticket["category"]), ("الأولوية", ticket["priority"]), ("الحالة", ticket["status"]))
+    facts = "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in rows)
+    return (
+        f'<dl class="facts">{facts}</dl>'
+        '<p class="note">أنت في وضع المشاهدة. الرد والتغيير للموظف والمشرف فقط.</p>'
     )
 
 

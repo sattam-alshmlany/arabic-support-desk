@@ -16,6 +16,7 @@ ALLOWED = {
     None: ["sign_in"],
     team.EMPLOYEE: ["inbox"],
     team.SUPERVISOR: ["dashboard", "inbox", "team"],
+    team.VIEWER: ["dashboard", "inbox"],
 }
 # Pages opened from another page, so they are not in the bar.
 INSIDE = {"member": "dashboard"}
@@ -78,7 +79,8 @@ def staff_bar(pages, current, person):
         for name in ALLOWED[person["role"]]:
             with st.container(key=f"{'current' if name == current else 'link'}_{name}", width="content"):
                 st.page_link(pages[name], width="content")
-        st.html(f'<p class="who">{escape(person["name"])}، {team.ROLES[person["role"]]}</p>', width="content")
+        role = team.ROLES.get(person["role"], "مشاهدة فقط")
+        st.html(f'<p class="who">{escape(person["name"])}، {role}</p>', width="content")
         if not person["is_demo"]:
             with st.container(key=f"{'current' if current == 'account' else 'link'}_account", width="content"):
                 st.page_link(pages["account"], width="content")

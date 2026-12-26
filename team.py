@@ -8,6 +8,7 @@ from database import now, time_text
 from tickets import share_out
 
 EMPLOYEE, SUPERVISOR = "employee", "supervisor"
+VIEWER = "viewer"  # sees what the supervisor sees, and changes nothing. Only in the demo
 ROLES = {EMPLOYEE: "موظف", SUPERVISOR: "مشرف"}
 SIGN_IN_LASTS = timedelta(days=7)
 SHORTEST_PASSWORD = 8

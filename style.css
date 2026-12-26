@@ -252,3 +252,7 @@
   .stVerticalBlock:has(> .st-key-list), .st-key-list { max-height: 330px; }
 }
 @media (prefers-reduced-motion: reduce) { .printing .ticket { animation: none; } }
+
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; margin: 0 0 14px; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 700; }
